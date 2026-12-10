@@ -67,4 +67,3 @@ Paginated endpoints include `meta.pagination`:
 - `503` (`SERVICE_UNAVAILABLE`): Dependency outage during readiness check.
 
 Production responses never expose stack traces or non-operational exception messages.
-

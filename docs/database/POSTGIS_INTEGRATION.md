@@ -37,4 +37,3 @@ WHERE status = 'PUBLISHED'
 ```
 
 > Always validate coordinates with Zod (`coordinatesSchema`: latitude `-90..90`, longitude `-180..180`) before passing parameters to `$queryRaw`. Never interpolate unvalidated strings into `$queryRawUnsafe`.
-

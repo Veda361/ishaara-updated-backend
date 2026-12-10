@@ -35,4 +35,3 @@ Never run `prisma migrate dev` or destructive database resets against production
 - **Liveness probe:** `GET /health`
 - **Readiness probe:** `GET /health/ready` (verifies PostgreSQL and Redis)
 - On `SIGTERM`, the server closes HTTP connections, Socket.IO, BullMQ workers/queues, Redis, and PostgreSQL with a 15-second safety timeout.
-

@@ -61,4 +61,3 @@ flowchart TB
 3. **Domain Module Layer (`src/modules/`)** — Each business capability owns its routes, controller, service, repository, Zod schemas, types, and tests. Controllers never contain business logic.
 4. **Async & Realtime Layer (`src/jobs/`, `src/realtime/`)** — Slow external operations (SMS, email, verification, settlements) execute in BullMQ workers; real-time state updates broadcast through authenticated, authorized Socket.IO rooms backed by Redis.
 5. **Infrastructure Layer (`src/config/`)** — Manages PostgreSQL (`pg` + Prisma 7), Redis (`ioredis`), and graceful shutdown sequencing.
-

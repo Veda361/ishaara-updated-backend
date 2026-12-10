@@ -10,4 +10,3 @@
 8. **Webhook Signature Verification**: `verifyHmacSignature` (`src/shared/utils/webhook-signature.ts`) uses `crypto.timingSafeEqual` for constant-time HMAC verification.
 9. **Secret & Log Hygiene**: Secrets fail fast at startup via `src/config/env.ts`; Pino redacts authorization headers, cookies, OTPs, tokens, and secrets; `console-dev` SMS provider is blocked from production execution.
 10. **File Uploads (Architecture)**: Future uploads will use short-lived pre-signed object storage URLs (`StorageProvider`) with strict MIME-type and byte-size limits rather than buffering binary uploads through Express memory.
-

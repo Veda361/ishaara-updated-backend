@@ -25,4 +25,3 @@
 
 - Bilateral ratings, support ticketing, and agency/platform analytics (`ratings`, `support`, `analytics`)
 - Full E2E test suite against PostGIS/Redis containers and load testing
-

@@ -68,4 +68,3 @@ stateDiagram-v2
     IN_PROGRESS --> COMPLETED: Driver completes journey
     COMPLETED --> [*]
 ```
-

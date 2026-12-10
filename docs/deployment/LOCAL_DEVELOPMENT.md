@@ -40,4 +40,3 @@ Stop all containers:
 ```bash
 npm run docker:down
 ```
-

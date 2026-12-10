@@ -34,6 +34,7 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@socket.io/redis-adapter": "^8.3.0",
+    "@supabase/supabase-js": "^2.120.0",
     "better-auth": "^1.7.30",
     "bullmq": "^6.7.13",
     "compression": "^1.8.2",
