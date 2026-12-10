@@ -5,6 +5,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { logger } from '../config/logger.js';
 import { createRedisClient } from '../config/redis.js';
 import { socketConfig } from '../config/socket.js';
+import { attachSocketIoEmitter } from './publishers/journey-events.publisher.js';
 import { ROOM_BUILDERS } from './rooms/room-names.js';
 import { createSocketAuthMiddleware, type AuthenticatedSocket } from './socket-auth.js';
 import { authorizeRoomJoin } from './socket-authorization.js';
@@ -90,9 +91,12 @@ export async function createSocketServer(
     });
   });
 
+  attachSocketIoEmitter(io);
+
   return {
     io,
     async close(): Promise<void> {
+      attachSocketIoEmitter(null);
       await new Promise<void>((resolve) => {
         void io.close(() => {
           resolve();

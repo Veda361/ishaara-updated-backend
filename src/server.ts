@@ -7,6 +7,7 @@ import { connectRedis, disconnectRedis } from './config/redis.js';
 import { queueRegistry } from './jobs/queues/queue-registry.js';
 import { registerFoundationSchedulers } from './jobs/schedulers/scheduler-registry.js';
 import { registerPhase2Workers } from './jobs/workers/phase2-workers.js';
+import { registerPhase3Workers } from './jobs/workers/phase3-workers.js';
 import { workerRegistry } from './jobs/workers/worker-factory.js';
 import { createSocketServer, type SocketServerHandle } from './realtime/socket-server.js';
 
@@ -21,6 +22,7 @@ export async function startServer(): Promise<RunningServer> {
   await connectRedis();
   await queueRegistry.initialize();
   await registerPhase2Workers(workerRegistry);
+  await registerPhase3Workers(workerRegistry);
   await registerFoundationSchedulers(queueRegistry);
 
   const app = createApp();

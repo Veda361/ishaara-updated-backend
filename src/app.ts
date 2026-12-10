@@ -21,6 +21,8 @@ import {
   createPublicInvitationsRouter,
 } from './modules/driver-invitations/driver-invitations.routes.js';
 import { createDriversRouter } from './modules/drivers/drivers.routes.js';
+import { createJourneyDiscoveryRouter } from './modules/journey-discovery/journey-discovery.routes.js';
+import { createJourneyOffersRouter } from './modules/journey-offers/journey-offers.routes.js';
 import { createPassengersRouter } from './modules/passengers/passengers.routes.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import { createVehiclesRouter } from './modules/vehicles/vehicles.routes.js';
@@ -194,6 +196,8 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
   apiRouter.use('/documents', createDocumentsRouter({ authMiddleware }));
   apiRouter.use('/verification', createVerificationRouter({ authMiddleware }));
   apiRouter.use('/vehicles', createVehiclesRouter({ authMiddleware }));
+  apiRouter.use('/journeys', createJourneyDiscoveryRouter());
+  apiRouter.use('/journeys', createJourneyOffersRouter({ authMiddleware }));
 
   app.use(env.API_PREFIX, apiRouter);
 

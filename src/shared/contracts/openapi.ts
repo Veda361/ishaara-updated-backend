@@ -20,6 +20,12 @@ import {
   submitDriverDocumentSchema,
   updateDriverProfileSchema,
 } from '../../modules/drivers/drivers.schema.js';
+import { searchJourneysSchema } from '../../modules/journey-discovery/journey-discovery.schema.js';
+import {
+  cancelJourneySchema,
+  createJourneySchema,
+  updateJourneySchema,
+} from '../../modules/journey-offers/journey-offers.schema.js';
 import { upsertPassengerProfileSchema } from '../../modules/passengers/passengers.schema.js';
 import {
   accountLifecycleReasonSchema,
@@ -562,6 +568,89 @@ openApiRegistry.registerPath({
   summary: 'Submit vehicle verification document',
   security: authSecurity,
   request: { body: { content: { 'application/json': { schema: submitVehicleDocumentSchema } } } },
+  responses: defaultResponses,
+});
+
+// Journey Offers & Discovery
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/journeys',
+  tags: ['Journeys'],
+  summary: 'Create a journey draft (individual or agency driver)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: createJourneySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/journeys/{journeyId}/publish',
+  tags: ['Journeys'],
+  summary: 'Publish a journey draft after eligibility and route validation',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/journeys/me',
+  tags: ['Journeys'],
+  summary: 'List authenticated driver journeys',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/journeys/{journeyId}',
+  tags: ['Journeys'],
+  summary: 'Get driver-owned journey details',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'patch',
+  path: '/journeys/{journeyId}',
+  tags: ['Journeys'],
+  summary: 'Update permitted journey details',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: updateJourneySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/journeys/{journeyId}/cancel',
+  tags: ['Journeys'],
+  summary: 'Cancel a journey and invalidate search cache',
+  security: authSecurity,
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: cancelJourneySchema.unwrap(),
+        },
+      },
+    },
+  },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/journeys/search',
+  tags: ['Journey Discovery'],
+  summary: 'Unified PostGIS + road-route search across individual and agency journeys',
+  request: { body: { content: { 'application/json': { schema: searchJourneysSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/journeys/{journeyId}/route',
+  tags: ['Journey Discovery'],
+  summary: 'Get sanitized route geometry and capacity for a published journey',
   responses: defaultResponses,
 });
 

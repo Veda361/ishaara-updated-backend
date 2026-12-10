@@ -1,6 +1,8 @@
 export const REALTIME_EVENTS = {
   JOURNEY_PUBLISHED: 'journey.published.v1',
   JOURNEY_UPDATED: 'journey.updated.v1',
+  JOURNEY_CANCELLED: 'journey.cancelled.v1',
+  JOURNEY_EXPIRED: 'journey.expired.v1',
   BOOKING_REQUESTED: 'booking.requested.v1',
   BOOKING_ACCEPTED: 'booking.accepted.v1',
   BOOKING_CONFIRMED: 'booking.confirmed.v1',
@@ -23,8 +25,27 @@ export interface RealtimeEventEnvelope<TPayload> {
 }
 
 export interface RealtimeEventPayloadMap {
-  [REALTIME_EVENTS.JOURNEY_PUBLISHED]: { journeyId: string; driverId: string; agencyId?: string };
-  [REALTIME_EVENTS.JOURNEY_UPDATED]: { journeyId: string; availableSeats: number; status: string };
+  [REALTIME_EVENTS.JOURNEY_PUBLISHED]: {
+    journeyId: string;
+    driverId: string;
+    providerType: 'INDIVIDUAL' | 'AGENCY';
+    departureTime: string;
+    availableSeats: number;
+  };
+  [REALTIME_EVENTS.JOURNEY_UPDATED]: {
+    journeyId: string;
+    availableSeats: number;
+    status: string;
+    departureTime: string;
+  };
+  [REALTIME_EVENTS.JOURNEY_CANCELLED]: {
+    journeyId: string;
+    cancelledAt: string;
+  };
+  [REALTIME_EVENTS.JOURNEY_EXPIRED]: {
+    journeyId: string;
+    expiredAt: string;
+  };
   [REALTIME_EVENTS.BOOKING_REQUESTED]: {
     bookingId: string;
     journeyId: string;

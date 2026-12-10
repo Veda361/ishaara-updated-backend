@@ -61,3 +61,15 @@ export function createOtpRateLimiter() {
     handler: buildRateLimitResponse,
   });
 }
+
+export function createSearchRateLimiter() {
+  const store = createRedisStore('ishaara:rl:search:');
+  return rateLimit({
+    windowMs: 60_000,
+    limit: 30,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    ...(store ? { store } : {}),
+    handler: buildRateLimitResponse,
+  });
+}

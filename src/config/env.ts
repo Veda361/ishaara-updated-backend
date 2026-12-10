@@ -90,8 +90,9 @@ export const envSchema = z
     INVITATION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(72),
 
     // Maps & Routing
-    MAPS_PROVIDER: z.enum(['disabled', 'google', 'mapbox']).default('disabled'),
+    MAPS_PROVIDER: z.enum(['disabled', 'mock-dev', 'google', 'mapbox']).default('disabled'),
     MAPS_API_KEY: optionalNonEmpty,
+    MAPS_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(5_000),
 
     // Payments
     PAYMENT_PROVIDER: z.enum(['disabled', 'razorpay', 'stripe']).default('disabled'),
@@ -203,7 +204,18 @@ export const envSchema = z
       }
     }
 
-    if (data.MAPS_PROVIDER !== 'disabled' && !data.MAPS_API_KEY) {
+    if (data.NODE_ENV === 'production' && data.MAPS_PROVIDER === 'mock-dev') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAPS_PROVIDER'],
+        message: 'mock-dev MAPS_PROVIDER is strictly forbidden in production',
+      });
+    }
+
+    if (
+      (data.MAPS_PROVIDER === 'google' || data.MAPS_PROVIDER === 'mapbox') &&
+      !data.MAPS_API_KEY
+    ) {
       ctx.addIssue({
         code: 'custom',
         path: ['MAPS_API_KEY'],

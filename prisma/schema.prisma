@@ -152,6 +152,21 @@ enum VehicleOperationalStatus {
   SUSPENDED
 }
 
+enum JourneyStatus {
+  DRAFT
+  PUBLISHED
+  FULL
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum JourneyProviderType {
+  INDIVIDUAL
+  AGENCY
+}
+
 model User {
   id                  String        @id @default(uuid()) @db.Uuid
   name                String
@@ -274,6 +289,7 @@ model DriverProfile {
   verificationCases  VerificationCase[]
   ownedVehicles      Vehicle[]           @relation("DriverVehicles")
   vehicleAssignments VehicleAssignment[]
+  journeyOffers      JourneyOffer[]
 
   @@index([verificationStatus])
   @@index([workflowStatus])
@@ -311,6 +327,7 @@ model Agency {
   verificationCases  VerificationCase[]
   documents          DocumentRecord[]
   vehicleAssignments VehicleAssignment[]
+  journeyOffers      JourneyOffer[]
 
   @@index([slug])
   @@index([ownerId])
@@ -510,6 +527,7 @@ model Vehicle {
   assignments       VehicleAssignment[]
   documents         DocumentRecord[]
   verificationCases VerificationCase[]
+  journeyOffers     JourneyOffer[]
 
   @@index([agencyId])
   @@index([ownerDriverProfileId])
@@ -574,4 +592,56 @@ model OutboxEvent {
   @@index([status, nextAttemptAt])
   @@index([aggregateType, aggregateId])
   @@map("outbox_events")
+}
+
+model JourneyOffer {
+  id                       String                                  @id @default(uuid()) @db.Uuid
+  driverProfileId          String                                  @db.Uuid
+  driverProfile            DriverProfile                           @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  agencyId                 String?                                 @db.Uuid
+  agency                   Agency?                                 @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  vehicleId                String                                  @db.Uuid
+  vehicle                  Vehicle                                 @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  providerType             JourneyProviderType
+  originLabel              String
+  originLatitude           Float
+  originLongitude          Float
+  destinationLabel         String
+  destinationLatitude      Float
+  destinationLongitude     Float
+  originGeog               Unsupported("geography(Point, 4326)")?
+  destinationGeog          Unsupported("geography(Point, 4326)")?
+  routeGeog                Unsupported("geography(LineString, 4326)")?
+  routeGeoJson             Json?
+  routePolyline            String?
+  routeDistanceMeters      Int?
+  routeDurationSeconds     Int?
+  routingProviderName      String?
+  departureTime            DateTime
+  estimatedArrivalTime     DateTime?
+  totalVehicleCapacity     Int
+  publishedSeats           Int
+  reservedSeats            Int                                     @default(0)
+  availableSeats           Int
+  farePerSeatMinor         Int
+  currency                 String                                  @default("INR")
+  maxDetourMeters          Int                                     @default(5000)
+  maxDetourSeconds         Int                                     @default(900)
+  pickupFlexibilityMeters  Int                                     @default(1000)
+  dropoffFlexibilityMeters Int                                     @default(1000)
+  status                   JourneyStatus                           @default(DRAFT)
+  publishedAt              DateTime?
+  cancelledAt              DateTime?
+  cancellationReason       String?
+  expiredAt                DateTime?
+  createdAt                DateTime                                @default(now())
+  updatedAt                DateTime                                @updatedAt
+
+  @@index([status])
+  @@index([departureTime])
+  @@index([driverProfileId])
+  @@index([agencyId])
+  @@index([vehicleId])
+  @@index([status, departureTime, availableSeats])
+  @@map("journey_offers")
 }

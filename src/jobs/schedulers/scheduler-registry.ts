@@ -17,5 +17,14 @@ export async function registerFoundationSchedulers(registry: QueueRegistry): Pro
     { name: 'sweep-orphaned-uploads', data: {} },
   );
 
-  logger.info('Phase 2 BullMQ schedulers registered (invitation-expiry, document-cleanup)');
+  const journeyExpiryQueue = registry.getQueue(QUEUE_NAMES.JOURNEY_EXPIRATION);
+  await journeyExpiryQueue.upsertJobScheduler(
+    'journey-expiration-sweep',
+    { every: 5 * 60 * 1000 },
+    { name: 'sweep-expired-journeys', data: {} },
+  );
+
+  logger.info(
+    'BullMQ schedulers registered (invitation-expiry, document-cleanup, journey-expiration)',
+  );
 }

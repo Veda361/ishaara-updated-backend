@@ -6,6 +6,11 @@ import {
 import { DisabledEmailProvider, type EmailProvider } from '../providers/email/email.provider.js';
 import { DisabledMapsProvider, type MapsProvider } from '../providers/maps/maps.provider.js';
 import {
+  DevMockMapsProvider,
+  GoogleMapsProvider,
+  MapboxMapsProvider,
+} from '../providers/maps/routing-providers.js';
+import {
   DisabledNotificationProvider,
   type NotificationProvider,
 } from '../providers/notifications/notification.provider.js';
@@ -36,12 +41,32 @@ export function createEmailProvider(): EmailProvider {
   );
 }
 
+export function createMapsProvider(): MapsProvider {
+  switch (env.MAPS_PROVIDER) {
+    case 'mock-dev':
+      return new DevMockMapsProvider(env.NODE_ENV);
+    case 'google':
+      if (!env.MAPS_API_KEY) {
+        throw new Error('MAPS_API_KEY is required for Google Maps provider');
+      }
+      return new GoogleMapsProvider(env.MAPS_API_KEY, env.MAPS_TIMEOUT_MS);
+    case 'mapbox':
+      if (!env.MAPS_API_KEY) {
+        throw new Error('MAPS_API_KEY is required for Mapbox provider');
+      }
+      return new MapboxMapsProvider(env.MAPS_API_KEY, env.MAPS_TIMEOUT_MS);
+    case 'disabled':
+    default:
+      return new DisabledMapsProvider();
+  }
+}
+
 export function createProviderRegistry(): ProviderRegistry {
   return {
     sms: createSmsProvider(),
     email: createEmailProvider(),
     payments: new DisabledPaymentProvider(),
-    maps: new DisabledMapsProvider(),
+    maps: createMapsProvider(),
     documentVerification: new DisabledDocumentVerificationProvider(),
     storage: createStorageProvider(),
     notifications: new DisabledNotificationProvider(),
