@@ -21,11 +21,14 @@ function buildSession(
     user: {
       id: USER_ID,
       email: 'user@ishaara.local',
+      emailVerified: true,
       name: 'Test User',
       phoneNumber: '+919876543210',
       phoneNumberVerified: true,
       globalRole: GLOBAL_ROLES.PASSENGER,
+      accountStatus: 'ACTIVE',
       isActive: true,
+      isPlatformReviewer: false,
       ...overrides,
     },
     session: {

@@ -27,10 +27,19 @@ export interface ProviderRegistry {
   notifications: NotificationProvider;
 }
 
+export function createEmailProvider(): EmailProvider {
+  if (env.EMAIL_PROVIDER === 'disabled') {
+    return new DisabledEmailProvider();
+  }
+  throw new Error(
+    `Email provider "${env.EMAIL_PROVIDER}" transport adapter is not yet configured; configure EMAIL_PROVIDER=disabled until SMTP/Resend/SES transport is added`,
+  );
+}
+
 export function createProviderRegistry(): ProviderRegistry {
   return {
     sms: createSmsProvider(),
-    email: new DisabledEmailProvider(),
+    email: createEmailProvider(),
     payments: new DisabledPaymentProvider(),
     maps: new DisabledMapsProvider(),
     documentVerification: new DisabledDocumentVerificationProvider(),

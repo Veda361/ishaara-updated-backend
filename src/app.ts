@@ -4,14 +4,30 @@ import express, { type Express, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 import { betterAuthNodeHandler } from './auth/auth.routes.js';
+import type { SessionResolver } from './auth/session.service.js';
 import { checkDatabaseHealth, type DependencyHealthResult } from './config/database.js';
 import { env } from './config/env.js';
 import { providerStatusSummary } from './config/providers.js';
 import { checkRedisHealth } from './config/redis.js';
+import { createRequireAuth } from './middleware/authentication.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFoundHandler } from './middleware/not-found.js';
 import { createApiRateLimiter, createOtpRateLimiter } from './middleware/rate-limit.js';
 import { httpLoggerMiddleware, requestContextMiddleware } from './middleware/request-context.js';
+import { createAgenciesRouter } from './modules/agencies/agencies.routes.js';
+import { createAgencyMembersRouter } from './modules/agency-members/agency-members.routes.js';
+import {
+  createAgencyInvitationsRouter,
+  createPublicInvitationsRouter,
+} from './modules/driver-invitations/driver-invitations.routes.js';
+import { createDriversRouter } from './modules/drivers/drivers.routes.js';
+import { createPassengersRouter } from './modules/passengers/passengers.routes.js';
+import { createUsersRouter } from './modules/users/users.routes.js';
+import { createVehiclesRouter } from './modules/vehicles/vehicles.routes.js';
+import {
+  createDocumentsRouter,
+  createVerificationRouter,
+} from './modules/verification/verification.routes.js';
 import { buildOpenApiDocument } from './shared/contracts/openapi.js';
 import { ForbiddenError } from './shared/errors/app-error.js';
 import { sendSuccess } from './shared/utils/response.js';
@@ -20,6 +36,7 @@ export interface AppDependencies {
   checkDatabaseHealth: () => Promise<DependencyHealthResult>;
   checkRedisHealth: () => Promise<DependencyHealthResult>;
   mountBetterAuth?: boolean;
+  sessionResolver?: SessionResolver;
 }
 
 const defaultDependencies: AppDependencies = {
@@ -85,7 +102,7 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
       {
         status: 'ok',
         service: 'ishaara-backend',
-        version: '0.1.0',
+        version: '0.2.0',
         uptimeSeconds: Math.round(process.uptime()),
         timestamp: new Date().toISOString(),
       },
@@ -160,9 +177,23 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
         environment: env.NODE_ENV,
         providers: providerStatusSummary,
       },
-      'ISHAARA API foundation active',
+      'ISHAARA API Phase 2 active',
     );
   });
+
+  // Phase 2 Domain Routers
+  const authMiddleware = createRequireAuth(deps.sessionResolver);
+
+  apiRouter.use('/users', createUsersRouter({ authMiddleware }));
+  apiRouter.use('/passengers', createPassengersRouter({ authMiddleware }));
+  apiRouter.use('/drivers', createDriversRouter({ authMiddleware }));
+  apiRouter.use('/agencies', createAgenciesRouter({ authMiddleware }));
+  apiRouter.use('/agencies', createAgencyMembersRouter({ authMiddleware }));
+  apiRouter.use('/agencies', createAgencyInvitationsRouter({ authMiddleware }));
+  apiRouter.use('/invitations', createPublicInvitationsRouter({ authMiddleware }));
+  apiRouter.use('/documents', createDocumentsRouter({ authMiddleware }));
+  apiRouter.use('/verification', createVerificationRouter({ authMiddleware }));
+  apiRouter.use('/vehicles', createVehiclesRouter({ authMiddleware }));
 
   app.use(env.API_PREFIX, apiRouter);
 

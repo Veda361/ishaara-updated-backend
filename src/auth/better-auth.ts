@@ -3,7 +3,10 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { phoneNumber } from 'better-auth/plugins';
 import { authConfig } from '../config/auth.js';
 import { prisma } from '../config/database.js';
-import { GLOBAL_ROLES } from '../shared/constants/roles.js';
+import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
+import { createEmailProvider } from '../config/providers.js';
+import { ACCOUNT_STATUSES, GLOBAL_ROLES } from '../shared/constants/roles.js';
 import { e164PhoneSchema } from '../shared/validators/common.schemas.js';
 import { otpService } from './otp/otp.service.js';
 
@@ -19,6 +22,34 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: false,
   },
+  emailVerification: {
+    sendOnSignUp: false,
+    sendVerificationEmail: async ({ user, url }) => {
+      if (env.EMAIL_PROVIDER === 'disabled') {
+        logger.warn(
+          { userId: user.id },
+          'Verification email skipped because EMAIL_PROVIDER is disabled',
+        );
+        return;
+      }
+      const emailProvider = createEmailProvider();
+      await emailProvider.sendEmail({
+        to: user.email,
+        subject: 'Verify your ISHAARA email address',
+        text: `Verify your email address by opening this link: ${url}`,
+      });
+    },
+  },
+  ...(authConfig.googleOAuth.enabled
+    ? {
+        socialProviders: {
+          google: {
+            clientId: authConfig.googleOAuth.clientId,
+            clientSecret: authConfig.googleOAuth.clientSecret,
+          },
+        },
+      }
+    : {}),
   session: {
     expiresIn: authConfig.sessionExpiresInSeconds,
     updateAge: authConfig.sessionUpdateAgeSeconds,
@@ -36,10 +67,22 @@ export const auth = betterAuth({
         // Never allow client-supplied global role elevation on signup.
         input: false,
       },
+      accountStatus: {
+        type: 'string',
+        required: false,
+        defaultValue: ACCOUNT_STATUSES.ACTIVE,
+        input: false,
+      },
       isActive: {
         type: 'boolean',
         required: false,
         defaultValue: true,
+        input: false,
+      },
+      isPlatformReviewer: {
+        type: 'boolean',
+        required: false,
+        defaultValue: false,
         input: false,
       },
     },

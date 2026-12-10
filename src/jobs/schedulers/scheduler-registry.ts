@@ -1,11 +1,21 @@
 import { logger } from '../../config/logger.js';
+import { QUEUE_NAMES } from '../queues/queue-names.js';
 import type { QueueRegistry } from '../queues/queue-registry.js';
 
-/**
- * Coordinates repeatable/delayed background job schedules
- * (e.g., journey-expiration, booking-expiration, settlement-processing)
- * once domain modules register their handlers in Phase 2+.
- */
-export function registerFoundationSchedulers(_registry: QueueRegistry): void {
-  logger.info('BullMQ scheduler registry ready (no domain schedules registered in Phase 1)');
+export async function registerFoundationSchedulers(registry: QueueRegistry): Promise<void> {
+  const invitationQueue = registry.getQueue(QUEUE_NAMES.INVITATION_EXPIRY);
+  await invitationQueue.upsertJobScheduler(
+    'invitation-expiry-sweep',
+    { every: 15 * 60 * 1000 },
+    { name: 'sweep-expired-invitations', data: {} },
+  );
+
+  const cleanupQueue = registry.getQueue(QUEUE_NAMES.DOCUMENT_CLEANUP);
+  await cleanupQueue.upsertJobScheduler(
+    'orphaned-document-cleanup',
+    { every: 60 * 60 * 1000 },
+    { name: 'sweep-orphaned-uploads', data: {} },
+  );
+
+  logger.info('Phase 2 BullMQ schedulers registered (invitation-expiry, document-cleanup)');
 }

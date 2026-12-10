@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { ACCOUNT_STATUSES } from '../shared/constants/roles.js';
 import { ForbiddenError, UnauthorizedError } from '../shared/errors/app-error.js';
 import { resolveSessionFromHeaders, type SessionResolver } from './session.service.js';
 
@@ -13,8 +14,11 @@ export function createAuthenticateSessionMiddleware(
         return;
       }
 
-      if (!authContext.user.isActive) {
-        next(new ForbiddenError('User account is suspended or inactive', 'ACCOUNT_INACTIVE'));
+      if (
+        !authContext.user.isActive ||
+        authContext.user.accountStatus !== ACCOUNT_STATUSES.ACTIVE
+      ) {
+        next(new ForbiddenError('User account is inactive or suspended', 'ACCOUNT_INACTIVE'));
         return;
       }
 

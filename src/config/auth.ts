@@ -13,5 +13,16 @@ export const authConfig = {
     length: 6,
     expiresInSeconds: 300, // 5 minutes
     allowedAttempts: 3,
+    resendCooldownSeconds: env.OTP_RESEND_COOLDOWN_SECONDS,
   },
+  googleOAuth:
+    env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+      ? {
+          enabled: true as const,
+          clientId: env.GOOGLE_CLIENT_ID,
+          clientSecret: env.GOOGLE_CLIENT_SECRET,
+        }
+      : {
+          enabled: false as const,
+        },
 } as const;

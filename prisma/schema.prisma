@@ -1,20 +1,16 @@
 // ==============================================================================
-// ISHAARA Backend — Initial Foundation Prisma Schema
+// ISHAARA Backend — Prisma Schema (Phase 1 Foundation + Phase 2 Domains)
 // ==============================================================================
-// This schema establishes ONLY the verified foundation models for:
-//   - Better Auth core tables (User, Session, Account, Verification)
-//   - Phone OTP & global role identity (PASSENGER | INDIVIDUAL_DRIVER)
-//   - Agency-scoped ownership & driver associations (Agency, AgencyMembership, AgencyDriver, AgencyInvitation)
-//   - Core platform reliability & compliance (AuditLog, OutboxEvent)
+// Phase 1 Foundation:
+//   User, Session, Account, Verification, PassengerProfile, DriverProfile,
+//   Agency, AgencyMembership, AgencyDriver, AgencyInvitation, AuditLog, OutboxEvent
 //
-// Future Phase 2+ model boundaries (documented in docs/database/DATABASE_ARCHITECTURE.md):
-//   Vehicle, VehicleAssignment, JourneyOffer, JourneyStop, JourneyMatch,
-//   Booking, SeatReservation, Payment, Refund, LedgerAccount, LedgerEntry,
-//   Notification, SOSIncident.
+// Phase 2 Additions:
+//   StorageObject, VerificationCase, DocumentRecord, VerificationReviewHistory,
+//   Vehicle, VehicleAssignment, plus lifecycle/onboarding/verification attributes.
 //
-// Note: PostGIS geography columns (geography(Point, 4326), geography(LineString, 4326))
-// and GIST indexes are managed via custom SQL migrations alongside Prisma.
-// See docs/database/POSTGIS_INTEGRATION.md.
+// PostGIS geography columns and GIST indexes remain managed via custom SQL
+// migrations for Phase 3 journey/SOS modules. See docs/database/POSTGIS_INTEGRATION.md.
 // ==============================================================================
 
 generator client {
@@ -50,6 +46,7 @@ enum VerificationStatus {
 enum InvitationStatus {
   PENDING
   ACCEPTED
+  REJECTED
   EXPIRED
   REVOKED
 }
@@ -61,28 +58,134 @@ enum OutboxStatus {
   FAILED
 }
 
-model User {
-  id                  String     @id @default(uuid()) @db.Uuid
-  name                String
-  email               String     @unique
-  emailVerified       Boolean    @default(false)
-  image               String?
-  phoneNumber         String?    @unique
-  phoneNumberVerified Boolean    @default(false)
-  globalRole          GlobalRole @default(PASSENGER)
-  isActive            Boolean    @default(true)
-  createdAt           DateTime   @default(now())
-  updatedAt           DateTime   @updatedAt
+enum AccountStatus {
+  ACTIVE
+  DEACTIVATED
+  SUSPENDED
+  PENDING_DELETION
+  DELETED
+}
 
-  sessions          Session[]
-  accounts          Account[]
-  passengerProfile  PassengerProfile?
-  driverProfile     DriverProfile?
-  agencyMemberships AgencyMembership[]
-  auditLogs         AuditLog[]         @relation("AuditActor")
+enum DriverCategory {
+  INDIVIDUAL
+  AGENCY
+}
+
+enum DriverOnboardingStatus {
+  NOT_STARTED
+  PROFILE_COMPLETED
+  DOCUMENTS_SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+enum AgencyOperationalStatus {
+  INACTIVE
+  ACTIVE
+  SUSPENDED
+}
+
+enum WorkflowVerificationStatus {
+  NOT_SUBMITTED
+  PENDING_REVIEW
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  RESUBMISSION_REQUIRED
+  SUSPENDED
+}
+
+enum DocumentOwnerType {
+  DRIVER
+  AGENCY
+  VEHICLE
+}
+
+enum DocumentType {
+  IDENTITY_CARD
+  DRIVING_LICENCE
+  DRIVER_BADGE
+  BUSINESS_REGISTRATION
+  AGENCY_IDENTITY
+  AUTHORIZED_REP_ID
+  VEHICLE_RC
+  VEHICLE_INSURANCE
+  VEHICLE_PERMIT
+  VEHICLE_FITNESS
+}
+
+enum StorageUploadStatus {
+  PENDING_UPLOAD
+  UPLOADED
+  DELETED
+}
+
+enum VehicleCategory {
+  HATCHBACK
+  SEDAN
+  SUV
+  MUV
+  MINIBUS
+  BUS
+}
+
+enum FuelType {
+  PETROL
+  DIESEL
+  CNG
+  ELECTRIC
+  HYBRID
+}
+
+enum VehicleOperationalStatus {
+  INACTIVE
+  ACTIVE
+  MAINTENANCE
+  SUSPENDED
+}
+
+model User {
+  id                  String        @id @default(uuid()) @db.Uuid
+  name                String
+  email               String        @unique
+  emailVerified       Boolean       @default(false)
+  image               String?
+  phoneNumber         String?       @unique
+  phoneNumberVerified Boolean       @default(false)
+  globalRole          GlobalRole    @default(PASSENGER)
+  accountStatus       AccountStatus @default(ACTIVE)
+  isActive            Boolean       @default(true)
+  isPlatformReviewer  Boolean       @default(false)
+  deactivatedAt       DateTime?
+  deletionRequestedAt DateTime?
+  deletedAt           DateTime?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  sessions                  Session[]
+  accounts                  Account[]
+  passengerProfile          PassengerProfile?
+  driverProfile             DriverProfile?
+  agencyMemberships         AgencyMembership[]
+  ownedAgencies             Agency[]                    @relation("AgencyOwner")
+  auditLogs                 AuditLog[]                  @relation("AuditActor")
+  uploadedStorageObjects    StorageObject[]
+  submittedDocuments        DocumentRecord[]            @relation("DocumentUploader")
+  reviewedVerificationCases VerificationCase[]          @relation("VerificationReviewer")
+  reviewHistoryActions      VerificationReviewHistory[] @relation("ReviewHistoryActor")
+  vehicleAssignmentsMade    VehicleAssignment[]         @relation("VehicleAssigner")
 
   @@index([phoneNumber])
   @@index([globalRole])
+  @@index([accountStatus])
   @@map("users")
 }
 
@@ -137,8 +240,11 @@ model PassengerProfile {
   id                    String   @id @default(uuid()) @db.Uuid
   userId                String   @unique @db.Uuid
   user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profilePhotoObjectKey String?
   emergencyContactName  String?
   emergencyContactPhone String?
+  preferences           Json?
+  isProfileCompleted    Boolean  @default(false)
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
@@ -146,86 +252,291 @@ model PassengerProfile {
 }
 
 model DriverProfile {
-  id                 String             @id @default(uuid()) @db.Uuid
-  userId             String             @unique @db.Uuid
-  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  verificationStatus VerificationStatus @default(UNVERIFIED)
-  licenceNumberHash  String?
-  isPlatformApproved Boolean            @default(false)
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  id                    String                     @id @default(uuid()) @db.Uuid
+  userId                String                     @unique @db.Uuid
+  user                  User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  driverCategory        DriverCategory             @default(INDIVIDUAL)
+  profilePhotoObjectKey String?
+  verificationStatus    VerificationStatus         @default(UNVERIFIED)
+  workflowStatus        WorkflowVerificationStatus @default(NOT_SUBMITTED)
+  onboardingStatus      DriverOnboardingStatus     @default(NOT_STARTED)
+  licenceNumberHash     String?
+  licenceReference      String?
+  licenceExpiresAt      DateTime?
+  isPlatformApproved    Boolean                    @default(false)
+  approvedAt            DateTime?
+  rejectionReason       String?
+  isAvailable           Boolean                    @default(false)
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
 
   agencyAssociations AgencyDriver[]
+  verificationCases  VerificationCase[]
+  ownedVehicles      Vehicle[]           @relation("DriverVehicles")
+  vehicleAssignments VehicleAssignment[]
 
   @@index([verificationStatus])
+  @@index([workflowStatus])
+  @@index([onboardingStatus])
   @@map("driver_profiles")
 }
 
 model Agency {
-  id                 String             @id @default(uuid()) @db.Uuid
+  id                 String                     @id @default(uuid()) @db.Uuid
   name               String
-  slug               String             @unique
+  legalName          String?
+  displayName        String?
+  slug               String                     @unique
+  contactEmail       String?
+  contactPhone       String?
+  addressLine1       String?
+  city               String?
+  state              String?
+  postalCode         String?
+  country            String                     @default("IN")
   registrationNumber String?
-  verificationStatus VerificationStatus @default(PENDING)
-  isActive           Boolean            @default(true)
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  verificationStatus VerificationStatus         @default(PENDING)
+  workflowStatus     WorkflowVerificationStatus @default(NOT_SUBMITTED)
+  operationalStatus  AgencyOperationalStatus    @default(INACTIVE)
+  ownerId            String?                    @db.Uuid
+  owner              User?                      @relation("AgencyOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  isActive           Boolean                    @default(true)
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
 
-  memberships AgencyMembership[]
-  drivers     AgencyDriver[]
-  invitations AgencyInvitation[]
+  memberships        AgencyMembership[]
+  drivers            AgencyDriver[]
+  invitations        AgencyInvitation[]
+  vehicles           Vehicle[]
+  verificationCases  VerificationCase[]
+  documents          DocumentRecord[]
+  vehicleAssignments VehicleAssignment[]
 
   @@index([slug])
+  @@index([ownerId])
+  @@index([workflowStatus])
   @@map("agencies")
 }
 
 model AgencyMembership {
-  id        String     @id @default(uuid()) @db.Uuid
-  agencyId  String     @db.Uuid
-  agency    Agency     @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  userId    String     @db.Uuid
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role      AgencyRole
-  isActive  Boolean    @default(true)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  id               String            @id @default(uuid()) @db.Uuid
+  agencyId         String            @db.Uuid
+  agency           Agency            @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  userId           String            @db.Uuid
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role             AgencyRole
+  status           MembershipStatus  @default(ACTIVE)
+  invitationId     String?           @db.Uuid
+  invitation       AgencyInvitation? @relation(fields: [invitationId], references: [id], onDelete: SetNull)
+  isActive         Boolean           @default(true)
+  joinedAt         DateTime          @default(now())
+  revokedAt        DateTime?
+  revocationReason String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
   @@unique([agencyId, userId])
   @@index([userId])
+  @@index([agencyId, status])
   @@map("agency_memberships")
 }
 
 model AgencyDriver {
-  id                 String             @id @default(uuid()) @db.Uuid
-  agencyId           String             @db.Uuid
-  agency             Agency             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  driverProfileId    String             @db.Uuid
-  driverProfile      DriverProfile      @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
-  approvalStatus     VerificationStatus @default(PENDING)
-  canPublishJourneys Boolean            @default(false)
-  isActive           Boolean            @default(true)
+  id                 String                 @id @default(uuid()) @db.Uuid
+  agencyId           String                 @db.Uuid
+  agency             Agency                 @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  driverProfileId    String                 @db.Uuid
+  driverProfile      DriverProfile          @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  approvalStatus     VerificationStatus     @default(PENDING)
+  onboardingStatus   DriverOnboardingStatus @default(NOT_STARTED)
+  canPublishJourneys Boolean                @default(false)
+  isActive           Boolean                @default(true)
+  approvedAt         DateTime?
+  suspendedAt        DateTime?
+  rejectionReason    String?
   joinedAt           DateTime?
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
 
   @@unique([agencyId, driverProfileId])
   @@index([driverProfileId])
+  @@index([agencyId, approvalStatus])
   @@map("agency_drivers")
 }
 
 model AgencyInvitation {
-  id          String           @id @default(uuid()) @db.Uuid
-  agencyId    String           @db.Uuid
-  agency      Agency           @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  phoneNumber String
-  tokenHash   String           @unique
-  status      InvitationStatus @default(PENDING)
-  expiresAt   DateTime
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  id               String           @id @default(uuid()) @db.Uuid
+  agencyId         String           @db.Uuid
+  agency           Agency           @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  phoneNumber      String
+  email            String?
+  invitedByUserId  String?          @db.Uuid
+  acceptedByUserId String?          @db.Uuid
+  targetRole       AgencyRole       @default(AGENCY_DRIVER)
+  tokenHash        String           @unique
+  status           InvitationStatus @default(PENDING)
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  rejectedAt       DateTime?
+  revokedAt        DateTime?
+  lastSentAt       DateTime?
+  resendCount      Int              @default(0)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  memberships AgencyMembership[]
 
   @@index([agencyId, phoneNumber])
+  @@index([status, expiresAt])
   @@map("agency_invitations")
+}
+
+model StorageObject {
+  id             String              @id @default(uuid()) @db.Uuid
+  objectKey      String              @unique
+  bucket         String
+  ownerUserId    String              @db.Uuid
+  owner          User                @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  mimeType       String
+  fileExtension  String
+  sizeBytes      Int
+  checksumSha256 String?
+  uploadStatus   StorageUploadStatus @default(PENDING_UPLOAD)
+  uploadedAt     DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  documentRecord DocumentRecord?
+
+  @@index([ownerUserId, uploadStatus])
+  @@index([uploadStatus, createdAt])
+  @@map("storage_objects")
+}
+
+model VerificationCase {
+  id                String                     @id @default(uuid()) @db.Uuid
+  ownerType         DocumentOwnerType
+  driverProfileId   String?                    @db.Uuid
+  driverProfile     DriverProfile?             @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  agencyId          String?                    @db.Uuid
+  agency            Agency?                    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  vehicleId         String?                    @db.Uuid
+  vehicle           Vehicle?                   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  status            WorkflowVerificationStatus @default(NOT_SUBMITTED)
+  submittedByUserId String?                    @db.Uuid
+  submittedAt       DateTime?
+  reviewerId        String?                    @db.Uuid
+  reviewer          User?                      @relation("VerificationReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  reviewedAt        DateTime?
+  rejectionReason   String?
+  resubmissionNotes String?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+
+  documents     DocumentRecord[]
+  reviewHistory VerificationReviewHistory[]
+
+  @@index([ownerType, status])
+  @@index([driverProfileId])
+  @@index([agencyId])
+  @@index([vehicleId])
+  @@map("verification_cases")
+}
+
+model DocumentRecord {
+  id                 String                     @id @default(uuid()) @db.Uuid
+  verificationCaseId String?                    @db.Uuid
+  verificationCase   VerificationCase?          @relation(fields: [verificationCaseId], references: [id], onDelete: SetNull)
+  ownerType          DocumentOwnerType
+  ownerUserId        String                     @db.Uuid
+  ownerUser          User                       @relation("DocumentUploader", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  agencyId           String?                    @db.Uuid
+  agency             Agency?                    @relation(fields: [agencyId], references: [id], onDelete: SetNull)
+  vehicleId          String?                    @db.Uuid
+  vehicle            Vehicle?                   @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  documentType       DocumentType
+  storageObjectId    String                     @unique @db.Uuid
+  storageObject      StorageObject              @relation(fields: [storageObjectId], references: [id], onDelete: Restrict)
+  documentNumberHash String?
+  expiresAt          DateTime?
+  status             WorkflowVerificationStatus @default(PENDING_REVIEW)
+  rejectionReason    String?
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+
+  @@index([ownerUserId, ownerType])
+  @@index([verificationCaseId])
+  @@index([agencyId])
+  @@index([vehicleId])
+  @@map("document_records")
+}
+
+model VerificationReviewHistory {
+  id                 String                     @id @default(uuid()) @db.Uuid
+  verificationCaseId String                     @db.Uuid
+  verificationCase   VerificationCase           @relation(fields: [verificationCaseId], references: [id], onDelete: Cascade)
+  fromStatus         WorkflowVerificationStatus
+  toStatus           WorkflowVerificationStatus
+  actorUserId        String                     @db.Uuid
+  actor              User                       @relation("ReviewHistoryActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  reason             String?
+  notes              String?
+  createdAt          DateTime                   @default(now())
+
+  @@index([verificationCaseId, createdAt])
+  @@map("verification_review_history")
+}
+
+model Vehicle {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  agencyId             String?                    @db.Uuid
+  agency               Agency?                    @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  ownerDriverProfileId String?                    @db.Uuid
+  ownerDriverProfile   DriverProfile?             @relation("DriverVehicles", fields: [ownerDriverProfileId], references: [id], onDelete: Restrict)
+  registrationNumber   String
+  category             VehicleCategory
+  manufacturer         String
+  model                String
+  manufacturingYear    Int
+  seatingCapacity      Int
+  fuelType             FuelType
+  verificationStatus   WorkflowVerificationStatus @default(NOT_SUBMITTED)
+  operationalStatus    VehicleOperationalStatus   @default(INACTIVE)
+  isActive             Boolean                    @default(true)
+  createdAt            DateTime                   @default(now())
+  updatedAt            DateTime                   @updatedAt
+
+  assignments       VehicleAssignment[]
+  documents         DocumentRecord[]
+  verificationCases VerificationCase[]
+
+  @@index([agencyId])
+  @@index([ownerDriverProfileId])
+  @@index([registrationNumber])
+  @@index([verificationStatus])
+  @@map("vehicles")
+}
+
+model VehicleAssignment {
+  id                 String        @id @default(uuid()) @db.Uuid
+  vehicleId          String        @db.Uuid
+  vehicle            Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  driverProfileId    String        @db.Uuid
+  driverProfile      DriverProfile @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  agencyId           String?       @db.Uuid
+  agency             Agency?       @relation(fields: [agencyId], references: [id], onDelete: SetNull)
+  assignedByUserId   String        @db.Uuid
+  assignedBy         User          @relation("VehicleAssigner", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+  isActive           Boolean       @default(true)
+  assignedAt         DateTime      @default(now())
+  unassignedAt       DateTime?
+  unassignmentReason String?
+
+  @@index([vehicleId, isActive])
+  @@index([driverProfileId, isActive])
+  @@index([agencyId])
+  @@map("vehicle_assignments")
 }
 
 model AuditLog {
@@ -264,4 +575,3 @@ model OutboxEvent {
   @@index([aggregateType, aggregateId])
   @@map("outbox_events")
 }
-

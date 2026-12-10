@@ -178,4 +178,3 @@
 1. Implement Phase 2 domain modules: `users`, `passengers`, `drivers`, `agencies`, `agency-members`, `driver-invitations`, `verification`, `vehicles`, `fleet`.
 2. Add custom PostGIS SQL migrations (`geography(Point, 4326)`, `geography(LineString, 4326)`, GIST indexes) and implement `journey-offers`, `journey-discovery`, and `journey-matching`.
 3. Implement transactional `bookings`, `payments`, `ledger`, `settlements`, live `tracking`, `notifications`, `messaging`, and `sos`.
-

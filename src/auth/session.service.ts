@@ -1,16 +1,24 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import { fromNodeHeaders } from 'better-auth/node';
-import type { GlobalRole } from '../shared/constants/roles.js';
+import {
+  ACCOUNT_STATUSES,
+  GLOBAL_ROLES,
+  type AccountStatus,
+  type GlobalRole,
+} from '../shared/constants/roles.js';
 import { auth } from './better-auth.js';
 
 export interface AuthenticatedUser {
   id: string;
   email: string;
+  emailVerified: boolean;
   name: string;
   phoneNumber: string | null;
   phoneNumberVerified: boolean;
   globalRole: GlobalRole;
+  accountStatus: AccountStatus;
   isActive: boolean;
+  isPlatformReviewer: boolean;
 }
 
 export interface AuthenticatedSession {
@@ -44,18 +52,23 @@ export const resolveSessionFromHeaders: SessionResolver = async (
     phoneNumber?: string | null;
     phoneNumberVerified?: boolean;
     globalRole?: GlobalRole;
+    accountStatus?: AccountStatus;
     isActive?: boolean;
+    isPlatformReviewer?: boolean;
   };
 
   return {
     user: {
       id: rawUser.id,
       email: rawUser.email,
+      emailVerified: rawUser.emailVerified,
       name: rawUser.name,
       phoneNumber: rawUser.phoneNumber ?? null,
       phoneNumberVerified: Boolean(rawUser.phoneNumberVerified),
-      globalRole: rawUser.globalRole ?? 'PASSENGER',
+      globalRole: rawUser.globalRole ?? GLOBAL_ROLES.PASSENGER,
+      accountStatus: rawUser.accountStatus ?? ACCOUNT_STATUSES.ACTIVE,
       isActive: rawUser.isActive ?? true,
+      isPlatformReviewer: Boolean(rawUser.isPlatformReviewer),
     },
     session: {
       id: result.session.id,

@@ -43,27 +43,51 @@ export const envSchema = z
       .string()
       .min(32, 'BETTER_AUTH_SECRET must be at least 32 characters long'),
     BETTER_AUTH_URL: z.url().default('http://localhost:4000'),
+    GOOGLE_CLIENT_ID: optionalNonEmpty,
+    GOOGLE_CLIENT_SECRET: optionalNonEmpty,
 
     // OTP / SMS
     SMS_PROVIDER: z.enum(['disabled', 'console-dev', 'twilio', 'msg91']).default('disabled'),
     SMS_API_KEY: optionalNonEmpty,
     SMS_SENDER_ID: z.string().trim().min(1).default('ISHAARA'),
+    OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(600).default(60),
 
     // Email
     EMAIL_PROVIDER: z.enum(['disabled', 'smtp', 'resend', 'ses']).default('disabled'),
     EMAIL_FROM: z.preprocess(
       (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
-      z.email().optional(),
+      z
+        .string()
+        .trim()
+        .refine(
+          (val) => {
+            const bracketMatch = /^.+<([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>$/.exec(val);
+            const emailPart = bracketMatch?.[1] ?? val;
+            return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailPart);
+          },
+          { error: 'EMAIL_FROM must be a valid email address or "Name <email@domain>"' },
+        )
+        .optional(),
     ),
     EMAIL_API_KEY: optionalNonEmpty,
 
-    // Storage
-    STORAGE_PROVIDER: z.enum(['disabled', 's3', 'minio']).default('disabled'),
+    // Storage (S3-compatible / Supabase S3)
+    STORAGE_PROVIDER: z.enum(['disabled', 's3', 'minio', 'supabase']).default('disabled'),
     STORAGE_BUCKET: optionalNonEmpty,
     STORAGE_REGION: z.string().trim().default('ap-south-1'),
     STORAGE_ENDPOINT: optionalNonEmpty,
     STORAGE_ACCESS_KEY: optionalNonEmpty,
     STORAGE_SECRET_KEY: optionalNonEmpty,
+    STORAGE_SIGNED_URL_EXPIRES_IN: z.coerce.number().int().min(30).max(900).default(300),
+    STORAGE_MAX_FILE_SIZE_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1024)
+      .max(25 * 1024 * 1024)
+      .default(10 * 1024 * 1024),
+
+    // Invitations
+    INVITATION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(72),
 
     // Maps & Routing
     MAPS_PROVIDER: z.enum(['disabled', 'google', 'mapbox']).default('disabled'),
@@ -124,6 +148,18 @@ export const envSchema = z
       });
     }
 
+    if (
+      (data.GOOGLE_CLIENT_ID && !data.GOOGLE_CLIENT_SECRET) ||
+      (!data.GOOGLE_CLIENT_ID && data.GOOGLE_CLIENT_SECRET)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GOOGLE_CLIENT_ID'],
+        message:
+          'Both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set to enable Google OAuth',
+      });
+    }
+
     if ((data.SMS_PROVIDER === 'twilio' || data.SMS_PROVIDER === 'msg91') && !data.SMS_API_KEY) {
       ctx.addIssue({
         code: 'custom',
@@ -153,6 +189,16 @@ export const envSchema = z
           code: 'custom',
           path: ['STORAGE_ACCESS_KEY'],
           message: 'STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY are required when storage is enabled',
+        });
+      }
+      if (
+        (data.STORAGE_PROVIDER === 'supabase' || data.STORAGE_PROVIDER === 'minio') &&
+        !data.STORAGE_ENDPOINT
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['STORAGE_ENDPOINT'],
+          message: `STORAGE_ENDPOINT is required when STORAGE_PROVIDER is ${data.STORAGE_PROVIDER}`,
         });
       }
     }

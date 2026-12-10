@@ -5,6 +5,8 @@ export const QUEUE_NAMES = {
   SMS_DELIVERY: 'sms-delivery',
   EMAIL_DELIVERY: 'email-delivery',
   DOCUMENT_VERIFICATION: 'document-verification',
+  DOCUMENT_CLEANUP: 'document-cleanup',
+  INVITATION_EXPIRY: 'invitation-expiry',
   JOURNEY_EXPIRATION: 'journey-expiration',
   BOOKING_EXPIRATION: 'booking-expiration',
   PAYMENT_RECONCILIATION: 'payment-reconciliation',
