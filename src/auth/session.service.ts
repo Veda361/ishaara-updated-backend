@@ -1,0 +1,68 @@
+import type { IncomingHttpHeaders } from 'node:http';
+import { fromNodeHeaders } from 'better-auth/node';
+import type { GlobalRole } from '../shared/constants/roles.js';
+import { auth } from './better-auth.js';
+
+export interface AuthenticatedUser {
+  id: string;
+  email: string;
+  name: string;
+  phoneNumber: string | null;
+  phoneNumberVerified: boolean;
+  globalRole: GlobalRole;
+  isActive: boolean;
+}
+
+export interface AuthenticatedSession {
+  id: string;
+  userId: string;
+  expiresAt: Date;
+  token: string;
+}
+
+export interface SessionVerificationResult {
+  user: AuthenticatedUser;
+  session: AuthenticatedSession;
+}
+
+export type SessionResolver = (
+  headers: IncomingHttpHeaders,
+) => Promise<SessionVerificationResult | null>;
+
+export const resolveSessionFromHeaders: SessionResolver = async (
+  headers: IncomingHttpHeaders,
+): Promise<SessionVerificationResult | null> => {
+  const result = await auth.api.getSession({
+    headers: fromNodeHeaders(headers),
+  });
+
+  if (!result) {
+    return null;
+  }
+
+  const rawUser = result.user as typeof result.user & {
+    phoneNumber?: string | null;
+    phoneNumberVerified?: boolean;
+    globalRole?: GlobalRole;
+    isActive?: boolean;
+  };
+
+  return {
+    user: {
+      id: rawUser.id,
+      email: rawUser.email,
+      name: rawUser.name,
+      phoneNumber: rawUser.phoneNumber ?? null,
+      phoneNumberVerified: Boolean(rawUser.phoneNumberVerified),
+      globalRole: rawUser.globalRole ?? 'PASSENGER',
+      isActive: rawUser.isActive ?? true,
+    },
+    session: {
+      id: result.session.id,
+      userId: result.session.userId,
+      expiresAt: result.session.expiresAt,
+      token: result.session.token,
+    },
+  };
+};
+

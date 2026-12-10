@@ -1,0 +1,50 @@
+import { env } from './env.js';
+import {
+  DisabledDocumentVerificationProvider,
+  type DocumentVerificationProvider,
+} from '../providers/document-verification/document-verification.provider.js';
+import { DisabledEmailProvider, type EmailProvider } from '../providers/email/email.provider.js';
+import { DisabledMapsProvider, type MapsProvider } from '../providers/maps/maps.provider.js';
+import {
+  DisabledNotificationProvider,
+  type NotificationProvider,
+} from '../providers/notifications/notification.provider.js';
+import {
+  DisabledPaymentProvider,
+  type PaymentProvider,
+} from '../providers/payments/payment.provider.js';
+import { createSmsProvider, type SmsProvider } from '../providers/sms/sms.provider.js';
+import { createStorageProvider } from './storage.js';
+import type { StorageProvider } from '../providers/storage/storage.provider.js';
+
+export interface ProviderRegistry {
+  sms: SmsProvider;
+  email: EmailProvider;
+  payments: PaymentProvider;
+  maps: MapsProvider;
+  documentVerification: DocumentVerificationProvider;
+  storage: StorageProvider;
+  notifications: NotificationProvider;
+}
+
+export function createProviderRegistry(): ProviderRegistry {
+  return {
+    sms: createSmsProvider(),
+    email: new DisabledEmailProvider(),
+    payments: new DisabledPaymentProvider(),
+    maps: new DisabledMapsProvider(),
+    documentVerification: new DisabledDocumentVerificationProvider(),
+    storage: createStorageProvider(),
+    notifications: new DisabledNotificationProvider(),
+  };
+}
+
+export const providerStatusSummary = {
+  sms: env.SMS_PROVIDER,
+  email: env.EMAIL_PROVIDER,
+  storage: env.STORAGE_PROVIDER,
+  maps: env.MAPS_PROVIDER,
+  payments: env.PAYMENT_PROVIDER,
+  documentVerification: env.DOCUMENT_VERIFICATION_PROVIDER,
+} as const;
+

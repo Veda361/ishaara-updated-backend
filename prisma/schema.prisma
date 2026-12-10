@@ -1,0 +1,267 @@
+// ==============================================================================
+// ISHAARA Backend — Initial Foundation Prisma Schema
+// ==============================================================================
+// This schema establishes ONLY the verified foundation models for:
+//   - Better Auth core tables (User, Session, Account, Verification)
+//   - Phone OTP & global role identity (PASSENGER | INDIVIDUAL_DRIVER)
+//   - Agency-scoped ownership & driver associations (Agency, AgencyMembership, AgencyDriver, AgencyInvitation)
+//   - Core platform reliability & compliance (AuditLog, OutboxEvent)
+//
+// Future Phase 2+ model boundaries (documented in docs/database/DATABASE_ARCHITECTURE.md):
+//   Vehicle, VehicleAssignment, JourneyOffer, JourneyStop, JourneyMatch,
+//   Booking, SeatReservation, Payment, Refund, LedgerAccount, LedgerEntry,
+//   Notification, SOSIncident.
+//
+// Note: PostGIS geography columns (geography(Point, 4326), geography(LineString, 4326))
+// and GIST indexes are managed via custom SQL migrations alongside Prisma.
+// See docs/database/POSTGIS_INTEGRATION.md.
+// ==============================================================================
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [postgis]
+}
+
+enum GlobalRole {
+  PASSENGER
+  INDIVIDUAL_DRIVER
+}
+
+enum AgencyRole {
+  AGENCY_OWNER
+  AGENCY_MANAGER
+  AGENCY_DRIVER
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+  SUSPENDED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+model User {
+  id                  String     @id @default(uuid()) @db.Uuid
+  name                String
+  email               String     @unique
+  emailVerified       Boolean    @default(false)
+  image               String?
+  phoneNumber         String?    @unique
+  phoneNumberVerified Boolean    @default(false)
+  globalRole          GlobalRole @default(PASSENGER)
+  isActive            Boolean    @default(true)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  sessions          Session[]
+  accounts          Account[]
+  passengerProfile  PassengerProfile?
+  driverProfile     DriverProfile?
+  agencyMemberships AgencyMembership[]
+  auditLogs         AuditLog[]         @relation("AuditActor")
+
+  @@index([phoneNumber])
+  @@index([globalRole])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id @default(uuid()) @db.Uuid
+  accountId             String
+  providerId            String
+  userId                String    @db.Uuid
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id @default(uuid()) @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+model PassengerProfile {
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String   @unique @db.Uuid
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@map("passenger_profiles")
+}
+
+model DriverProfile {
+  id                 String             @id @default(uuid()) @db.Uuid
+  userId             String             @unique @db.Uuid
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  licenceNumberHash  String?
+  isPlatformApproved Boolean            @default(false)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  agencyAssociations AgencyDriver[]
+
+  @@index([verificationStatus])
+  @@map("driver_profiles")
+}
+
+model Agency {
+  id                 String             @id @default(uuid()) @db.Uuid
+  name               String
+  slug               String             @unique
+  registrationNumber String?
+  verificationStatus VerificationStatus @default(PENDING)
+  isActive           Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  memberships AgencyMembership[]
+  drivers     AgencyDriver[]
+  invitations AgencyInvitation[]
+
+  @@index([slug])
+  @@map("agencies")
+}
+
+model AgencyMembership {
+  id        String     @id @default(uuid()) @db.Uuid
+  agencyId  String     @db.Uuid
+  agency    Agency     @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  userId    String     @db.Uuid
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      AgencyRole
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@unique([agencyId, userId])
+  @@index([userId])
+  @@map("agency_memberships")
+}
+
+model AgencyDriver {
+  id                 String             @id @default(uuid()) @db.Uuid
+  agencyId           String             @db.Uuid
+  agency             Agency             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  driverProfileId    String             @db.Uuid
+  driverProfile      DriverProfile      @relation(fields: [driverProfileId], references: [id], onDelete: Cascade)
+  approvalStatus     VerificationStatus @default(PENDING)
+  canPublishJourneys Boolean            @default(false)
+  isActive           Boolean            @default(true)
+  joinedAt           DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@unique([agencyId, driverProfileId])
+  @@index([driverProfileId])
+  @@map("agency_drivers")
+}
+
+model AgencyInvitation {
+  id          String           @id @default(uuid()) @db.Uuid
+  agencyId    String           @db.Uuid
+  agency      Agency           @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  phoneNumber String
+  tokenHash   String           @unique
+  status      InvitationStatus @default(PENDING)
+  expiresAt   DateTime
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([agencyId, phoneNumber])
+  @@map("agency_invitations")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  agencyId   String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  ipAddress  String?
+  requestId  String?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId])
+  @@index([agencyId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model OutboxEvent {
+  id            String       @id @default(uuid()) @db.Uuid
+  aggregateType String
+  aggregateId   String
+  eventType     String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @default(now())
+  processedAt   DateTime?
+  createdAt     DateTime     @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_events")
+}
+

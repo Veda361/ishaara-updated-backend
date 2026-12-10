@@ -1,0 +1,205 @@
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+if (process.env['NODE_ENV'] !== 'test') {
+  dotenv.config({ quiet: true });
+}
+
+const optionalNonEmpty = z.preprocess(
+  (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+  z.string().min(1).optional(),
+);
+
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    API_PREFIX: z
+      .string()
+      .trim()
+      .refine((val) => val.startsWith('/'), { error: 'API_PREFIX must start with /' })
+      .default('/api/v1'),
+    APP_URL: z.url().default('http://localhost:4000'),
+
+    // Database
+    DATABASE_URL: z
+      .string()
+      .min(1, 'DATABASE_URL is required')
+      .refine((val) => val.startsWith('postgresql://') || val.startsWith('postgres://'), {
+        error: 'DATABASE_URL must be a PostgreSQL connection URI',
+      }),
+    DATABASE_URL_UNPOOLED: optionalNonEmpty,
+
+    // Redis
+    REDIS_URL: z
+      .string()
+      .min(1, 'REDIS_URL is required')
+      .refine((val) => val.startsWith('redis://') || val.startsWith('rediss://'), {
+        error: 'REDIS_URL must be a Redis connection URI',
+      }),
+
+    // Authentication
+    BETTER_AUTH_SECRET: z
+      .string()
+      .min(32, 'BETTER_AUTH_SECRET must be at least 32 characters long'),
+    BETTER_AUTH_URL: z.url().default('http://localhost:4000'),
+
+    // OTP / SMS
+    SMS_PROVIDER: z.enum(['disabled', 'console-dev', 'twilio', 'msg91']).default('disabled'),
+    SMS_API_KEY: optionalNonEmpty,
+    SMS_SENDER_ID: z.string().trim().min(1).default('ISHAARA'),
+
+    // Email
+    EMAIL_PROVIDER: z.enum(['disabled', 'smtp', 'resend', 'ses']).default('disabled'),
+    EMAIL_FROM: z.preprocess(
+      (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+      z.email().optional(),
+    ),
+    EMAIL_API_KEY: optionalNonEmpty,
+
+    // Storage
+    STORAGE_PROVIDER: z.enum(['disabled', 's3', 'minio']).default('disabled'),
+    STORAGE_BUCKET: optionalNonEmpty,
+    STORAGE_REGION: z.string().trim().default('ap-south-1'),
+    STORAGE_ENDPOINT: optionalNonEmpty,
+    STORAGE_ACCESS_KEY: optionalNonEmpty,
+    STORAGE_SECRET_KEY: optionalNonEmpty,
+
+    // Maps & Routing
+    MAPS_PROVIDER: z.enum(['disabled', 'google', 'mapbox']).default('disabled'),
+    MAPS_API_KEY: optionalNonEmpty,
+
+    // Payments
+    PAYMENT_PROVIDER: z.enum(['disabled', 'razorpay', 'stripe']).default('disabled'),
+    PAYMENT_PUBLIC_KEY: optionalNonEmpty,
+    PAYMENT_SECRET_KEY: optionalNonEmpty,
+    PAYMENT_WEBHOOK_SECRET: optionalNonEmpty,
+
+    // Document Verification
+    DOCUMENT_VERIFICATION_PROVIDER: z.enum(['disabled', 'digilocker']).default('disabled'),
+    DIGILOCKER_CLIENT_ID: optionalNonEmpty,
+    DIGILOCKER_CLIENT_SECRET: optionalNonEmpty,
+
+    // Logging
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
+
+    // CORS
+    CORS_ALLOWED_ORIGINS: z
+      .string()
+      .default('http://localhost:3000,http://localhost:5173,http://localhost:4000')
+      .transform((val) =>
+        val
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      ),
+  })
+  .superRefine((data, ctx) => {
+    if (data.NODE_ENV === 'production' && data.SMS_PROVIDER === 'console-dev') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMS_PROVIDER'],
+        message: 'console-dev SMS_PROVIDER is strictly forbidden in production',
+      });
+    }
+
+    if (
+      data.NODE_ENV === 'production' &&
+      data.BETTER_AUTH_SECRET.includes('replace-with-secure-random-secret')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BETTER_AUTH_SECRET'],
+        message: 'BETTER_AUTH_SECRET must not use the example placeholder in production',
+      });
+    }
+
+    if (data.NODE_ENV === 'production' && data.CORS_ALLOWED_ORIGINS.includes('*')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CORS_ALLOWED_ORIGINS'],
+        message: 'Wildcard (*) origin is not permitted in production CORS_ALLOWED_ORIGINS',
+      });
+    }
+
+    if ((data.SMS_PROVIDER === 'twilio' || data.SMS_PROVIDER === 'msg91') && !data.SMS_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMS_API_KEY'],
+        message: `SMS_API_KEY is required when SMS_PROVIDER is ${data.SMS_PROVIDER}`,
+      });
+    }
+
+    if (data.EMAIL_PROVIDER !== 'disabled' && !data.EMAIL_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_API_KEY'],
+        message: `EMAIL_API_KEY is required when EMAIL_PROVIDER is ${data.EMAIL_PROVIDER}`,
+      });
+    }
+
+    if (data.STORAGE_PROVIDER !== 'disabled') {
+      if (!data.STORAGE_BUCKET) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['STORAGE_BUCKET'],
+          message: 'STORAGE_BUCKET is required when STORAGE_PROVIDER is enabled',
+        });
+      }
+      if (!data.STORAGE_ACCESS_KEY || !data.STORAGE_SECRET_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['STORAGE_ACCESS_KEY'],
+          message: 'STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY are required when storage is enabled',
+        });
+      }
+    }
+
+    if (data.MAPS_PROVIDER !== 'disabled' && !data.MAPS_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAPS_API_KEY'],
+        message: `MAPS_API_KEY is required when MAPS_PROVIDER is ${data.MAPS_PROVIDER}`,
+      });
+    }
+
+    if (data.PAYMENT_PROVIDER !== 'disabled') {
+      if (!data.PAYMENT_SECRET_KEY || !data.PAYMENT_WEBHOOK_SECRET) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_SECRET_KEY'],
+          message:
+            'PAYMENT_SECRET_KEY and PAYMENT_WEBHOOK_SECRET are required when payments are enabled',
+        });
+      }
+    }
+
+    if (data.DOCUMENT_VERIFICATION_PROVIDER === 'digilocker') {
+      if (!data.DIGILOCKER_CLIENT_ID || !data.DIGILOCKER_CLIENT_SECRET) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['DIGILOCKER_CLIENT_ID'],
+          message:
+            'DIGILOCKER_CLIENT_ID and DIGILOCKER_CLIENT_SECRET are required when DigiLocker is enabled',
+        });
+      }
+    }
+  });
+
+export type Env = z.infer<typeof envSchema>;
+
+export function parseEnv(rawEnv: NodeJS.ProcessEnv): Env {
+  const result = envSchema.safeParse(rawEnv);
+  if (!result.success) {
+    const formatted = result.error.issues
+      .map((issue) => `${issue.path.join('.') || 'ENV'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid environment configuration: ${formatted}`);
+  }
+  return result.data;
+}
+
+export const env: Env = parseEnv(process.env);
+

@@ -1,0 +1,97 @@
+name: ishaara-backend
+
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    container_name: ishaara-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ishaara}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ishaara_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-ishaara_db}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - ishaara_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${POSTGRES_USER:-ishaara} -d ${POSTGRES_DB:-ishaara_db}',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - ishaara_internal
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: ishaara-redis
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '127.0.0.1:${REDIS_PORT:-6379}:6379'
+    volumes:
+      - ishaara_redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - ishaara_internal
+
+  api:
+    profiles: ['app']
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: ishaara-api-dev
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ishaara}:${POSTGRES_PASSWORD:-ishaara_dev_password}@postgres:5432/${POSTGRES_DB:-ishaara_db}?schema=public
+      DATABASE_URL_UNPOOLED: postgresql://${POSTGRES_USER:-ishaara}:${POSTGRES_PASSWORD:-ishaara_dev_password}@postgres:5432/${POSTGRES_DB:-ishaara_db}?schema=public
+      REDIS_URL: redis://redis:6379
+    ports:
+      - '127.0.0.1:${PORT:-4000}:4000'
+    volumes:
+      - ..:/app
+      - ishaara_node_modules:/app/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - ishaara_internal
+
+  redis-commander:
+    profiles: ['tools']
+    image: rediscommander/redis-commander:latest
+    container_name: ishaara-redis-commander
+    restart: unless-stopped
+    environment:
+      REDIS_HOSTS: local:redis:6379
+    ports:
+      - '127.0.0.1:8081:8081'
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - ishaara_internal
+
+volumes:
+  ishaara_postgres_data:
+  ishaara_redis_data:
+  ishaara_node_modules:
+
+networks:
+  ishaara_internal:
+    driver: bridge
+
