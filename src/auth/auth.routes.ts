@@ -10,4 +10,3 @@ export const betterAuthNodeHandler: RequestHandler = (req, res, next) => {
   const handler = toNodeHandler(auth);
   void handler(req, res).catch(next);
 };
-

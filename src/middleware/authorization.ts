@@ -17,4 +17,3 @@ export function requireGlobalRole(...allowedRoles: GlobalRole[]) {
     next();
   };
 }
-

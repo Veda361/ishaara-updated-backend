@@ -21,10 +21,7 @@ describe('Environment configuration validation', () => {
 
     expect(parsed.NODE_ENV).toBe('development');
     expect(parsed.PORT).toBe(4000);
-    expect(parsed.CORS_ALLOWED_ORIGINS).toEqual([
-      'http://localhost:3000',
-      'http://localhost:5173',
-    ]);
+    expect(parsed.CORS_ALLOWED_ORIGINS).toEqual(['http://localhost:3000', 'http://localhost:5173']);
   });
 
   it('rejects missing DATABASE_URL or short BETTER_AUTH_SECRET', () => {
@@ -78,4 +75,3 @@ describe('Environment configuration validation', () => {
     ).toThrow(/PAYMENT_SECRET_KEY/);
   });
 });
-

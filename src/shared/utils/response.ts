@@ -1,5 +1,5 @@
 import type { Response } from 'express';
-import type { ApiMeta, ApiSuccessResponse, PaginationMeta } from '../shared/types/api-response.js';
+import type { ApiMeta, ApiSuccessResponse, PaginationMeta } from '../types/api-response.js';
 
 export function sendSuccess(
   res: Response,
@@ -9,7 +9,7 @@ export function sendSuccess(
   meta: ApiMeta = {},
 ): Response {
   const requestId = res.locals['requestId'] as string | undefined;
-  const body: ApiSuccessResponse<unknown> = {
+  const body: ApiSuccessResponse = {
     success: true,
     message,
     data,

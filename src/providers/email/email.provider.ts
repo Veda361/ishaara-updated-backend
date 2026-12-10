@@ -19,4 +19,3 @@ export class DisabledEmailProvider implements EmailProvider {
     );
   }
 }
-

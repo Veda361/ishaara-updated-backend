@@ -29,4 +29,3 @@ export class DisabledPaymentProvider implements PaymentProvider {
     return false;
   }
 }
-

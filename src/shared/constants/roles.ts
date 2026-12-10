@@ -19,4 +19,3 @@ export const DRIVER_CATEGORIES = {
 } as const;
 
 export type DriverCategory = (typeof DRIVER_CATEGORIES)[keyof typeof DRIVER_CATEGORIES];
-

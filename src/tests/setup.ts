@@ -9,4 +9,3 @@ process.env['BETTER_AUTH_URL'] = 'http://localhost:4001';
 process.env['SMS_PROVIDER'] = 'console-dev';
 process.env['LOG_LEVEL'] = 'silent';
 process.env['CORS_ALLOWED_ORIGINS'] = 'http://localhost:3000';
-

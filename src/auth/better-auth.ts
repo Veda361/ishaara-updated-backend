@@ -78,4 +78,3 @@ export const auth = betterAuth({
 });
 
 export type AuthInstance = typeof auth;
-

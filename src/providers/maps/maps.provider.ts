@@ -20,4 +20,3 @@ export class DisabledMapsProvider implements MapsProvider {
     );
   }
 }
-

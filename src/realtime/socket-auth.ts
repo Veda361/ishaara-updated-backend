@@ -18,9 +18,7 @@ export type AuthenticatedSocket = Socket<
   AuthenticatedSocketData
 >;
 
-export function createSocketAuthMiddleware(
-  resolver: SessionResolver = resolveSessionFromHeaders,
-) {
+export function createSocketAuthMiddleware(resolver: SessionResolver = resolveSessionFromHeaders) {
   return async (socket: AuthenticatedSocket, next: (err?: Error) => void): Promise<void> => {
     try {
       const authContext = await resolver(socket.handshake.headers);
@@ -43,4 +41,3 @@ export function createSocketAuthMiddleware(
     }
   };
 }
-

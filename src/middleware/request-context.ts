@@ -37,4 +37,3 @@ export const httpLoggerMiddleware = pinoHttp({
     ignore: (req) => req.url === '/health',
   },
 });
-

@@ -73,4 +73,3 @@ export async function disconnectDatabase(): Promise<void> {
   await pgPool.end();
   logger.info('PostgreSQL connection pool closed');
 }
-

@@ -50,4 +50,3 @@ export const QUEUE_SPECIFIC_OPTIONS: Partial<Record<QueueName, JobsOptions>> = {
     },
   },
 };
-

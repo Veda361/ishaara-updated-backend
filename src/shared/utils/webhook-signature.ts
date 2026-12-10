@@ -36,4 +36,3 @@ export function verifyHmacSignature({
 
   return timingSafeEqual(expectedBuffer, providedBuffer);
 }
-

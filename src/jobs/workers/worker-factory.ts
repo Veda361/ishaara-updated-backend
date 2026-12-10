@@ -80,4 +80,3 @@ export class WorkerRegistry {
 }
 
 export const workerRegistry = new WorkerRegistry();
-

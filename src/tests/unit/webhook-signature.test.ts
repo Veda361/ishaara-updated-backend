@@ -39,4 +39,3 @@ describe('Webhook HMAC signature verification', () => {
     expect(verifyHmacSignature({ payload, signature: 'abc', secret: '' })).toBe(false);
   });
 });
-

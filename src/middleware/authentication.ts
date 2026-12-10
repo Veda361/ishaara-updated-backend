@@ -6,4 +6,3 @@ export function createRequireAuth(resolver?: SessionResolver) {
 }
 
 export const requireAuth = createRequireAuth();
-

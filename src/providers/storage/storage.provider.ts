@@ -13,12 +13,9 @@ export interface StorageProvider {
 export class DisabledStorageProvider implements StorageProvider {
   public readonly name = 'disabled';
 
-  createPresignedUploadUrl(
-    _input: PresignedUploadRequest,
-  ): Promise<{ url: string; key: string }> {
+  createPresignedUploadUrl(_input: PresignedUploadRequest): Promise<{ url: string; key: string }> {
     return Promise.reject(
       new Error('Object storage is disabled. Configure STORAGE_PROVIDER and bucket credentials.'),
     );
   }
 }
-

@@ -83,4 +83,3 @@ export async function disconnectRedis(): Promise<void> {
   }
   logger.info('Primary Redis client disconnected');
 }
-

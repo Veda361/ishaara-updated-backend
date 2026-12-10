@@ -1,4 +1,9 @@
-import { AGENCY_ROLES, GLOBAL_ROLES, type AgencyRole, type GlobalRole } from '../../shared/constants/roles.js';
+import {
+  AGENCY_ROLES,
+  GLOBAL_ROLES,
+  type AgencyRole,
+  type GlobalRole,
+} from '../../shared/constants/roles.js';
 
 export type Permission =
   | 'passenger:search_journeys'
@@ -57,4 +62,3 @@ export function hasGlobalPermission(role: GlobalRole, permission: Permission): b
 export function hasAgencyPermission(role: AgencyRole, permission: Permission): boolean {
   return AGENCY_ROLE_PERMISSIONS[role].includes(permission);
 }
-

@@ -12,4 +12,3 @@ export const socketConfig: Partial<ServerOptions> = {
   transports: ['websocket', 'polling'],
   allowEIO3: false,
 };
-

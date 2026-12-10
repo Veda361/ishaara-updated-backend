@@ -30,4 +30,3 @@ export function parseRoomName(room: string): ParsedRoom | null {
 
   return { scope, resourceId };
 }
-

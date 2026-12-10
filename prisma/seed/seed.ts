@@ -12,4 +12,3 @@ main().catch((error: unknown) => {
   logger.error({ err: error }, 'Database seed failed');
   process.exit(1);
 });
-

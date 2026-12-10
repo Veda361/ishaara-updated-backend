@@ -1,11 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import type { AgencyRole } from '../shared/constants/roles.js';
-import {
-  BadRequestError,
-  ForbiddenError,
-  UnauthorizedError,
-} from '../shared/errors/app-error.js';
+import { BadRequestError, ForbiddenError, UnauthorizedError } from '../shared/errors/app-error.js';
 import type { AgencyRequestContext } from '../shared/types/auth-context.js';
 import { uuidSchema } from '../shared/validators/common.schemas.js';
 

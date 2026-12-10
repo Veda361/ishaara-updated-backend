@@ -25,9 +25,17 @@ export interface RealtimeEventEnvelope<TPayload> {
 export interface RealtimeEventPayloadMap {
   [REALTIME_EVENTS.JOURNEY_PUBLISHED]: { journeyId: string; driverId: string; agencyId?: string };
   [REALTIME_EVENTS.JOURNEY_UPDATED]: { journeyId: string; availableSeats: number; status: string };
-  [REALTIME_EVENTS.BOOKING_REQUESTED]: { bookingId: string; journeyId: string; passengerId: string };
+  [REALTIME_EVENTS.BOOKING_REQUESTED]: {
+    bookingId: string;
+    journeyId: string;
+    passengerId: string;
+  };
   [REALTIME_EVENTS.BOOKING_ACCEPTED]: { bookingId: string; journeyId: string; driverId: string };
-  [REALTIME_EVENTS.BOOKING_CONFIRMED]: { bookingId: string; journeyId: string; seatsReserved: number };
+  [REALTIME_EVENTS.BOOKING_CONFIRMED]: {
+    bookingId: string;
+    journeyId: string;
+    seatsReserved: number;
+  };
   [REALTIME_EVENTS.BOOKING_CANCELLED]: { bookingId: string; cancelledBy: string; reason?: string };
   [REALTIME_EVENTS.DRIVER_LOCATION_UPDATED]: {
     driverId: string;
@@ -39,7 +47,11 @@ export interface RealtimeEventPayloadMap {
   };
   [REALTIME_EVENTS.JOURNEY_STARTED]: { journeyId: string; startedAt: string };
   [REALTIME_EVENTS.JOURNEY_COMPLETED]: { journeyId: string; completedAt: string };
-  [REALTIME_EVENTS.PAYMENT_SUCCEEDED]: { paymentId: string; bookingId: string; amountMinorUnits: number };
+  [REALTIME_EVENTS.PAYMENT_SUCCEEDED]: {
+    paymentId: string;
+    bookingId: string;
+    amountMinorUnits: number;
+  };
   [REALTIME_EVENTS.SOS_ACTIVATED]: {
     incidentId: string;
     triggeredByUserId: string;
@@ -49,4 +61,3 @@ export interface RealtimeEventPayloadMap {
     longitude: number;
   };
 }
-

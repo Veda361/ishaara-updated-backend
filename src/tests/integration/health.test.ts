@@ -82,4 +82,3 @@ describe('System health, readiness, and error handling endpoints', () => {
     expect(response.body.paths['/health/ready']).toBeDefined();
   });
 });
-

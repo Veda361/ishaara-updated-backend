@@ -25,4 +25,3 @@ export class DisabledDocumentVerificationProvider implements DocumentVerificatio
     );
   }
 }
-

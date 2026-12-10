@@ -15,4 +15,3 @@ export const authConfig = {
     allowedAttempts: 3,
   },
 } as const;
-

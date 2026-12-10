@@ -11,10 +11,7 @@ import { checkRedisHealth } from './config/redis.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFoundHandler } from './middleware/not-found.js';
 import { createApiRateLimiter, createOtpRateLimiter } from './middleware/rate-limit.js';
-import {
-  httpLoggerMiddleware,
-  requestContextMiddleware,
-} from './middleware/request-context.js';
+import { httpLoggerMiddleware, requestContextMiddleware } from './middleware/request-context.js';
 import { buildOpenApiDocument } from './shared/contracts/openapi.js';
 import { ForbiddenError } from './shared/errors/app-error.js';
 import { sendSuccess } from './shared/utils/response.js';
@@ -60,7 +57,9 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
           callback(null, true);
           return;
         }
-        callback(new ForbiddenError(`Origin "${origin}" is not allowed by CORS policy`, 'CORS_DENIED'));
+        callback(
+          new ForbiddenError(`Origin "${origin}" is not allowed by CORS policy`, 'CORS_DENIED'),
+        );
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -173,4 +172,3 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
 
   return app;
 }
-

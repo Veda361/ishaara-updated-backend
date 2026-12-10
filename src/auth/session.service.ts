@@ -65,4 +65,3 @@ export const resolveSessionFromHeaders: SessionResolver = async (
     },
   };
 };
-

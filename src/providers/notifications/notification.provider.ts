@@ -19,4 +19,3 @@ export class DisabledNotificationProvider implements NotificationProvider {
     );
   }
 }
-

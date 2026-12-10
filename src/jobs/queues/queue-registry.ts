@@ -64,4 +64,3 @@ export class QueueRegistry {
 }
 
 export const queueRegistry = new QueueRegistry();
-

@@ -58,4 +58,3 @@ export default tseslint.config(
     ...tseslint.configs.disableTypeChecked,
   },
 );
-

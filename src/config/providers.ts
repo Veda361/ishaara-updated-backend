@@ -47,4 +47,3 @@ export const providerStatusSummary = {
   payments: env.PAYMENT_PROVIDER,
   documentVerification: env.DOCUMENT_VERIFICATION_PROVIDER,
 } as const;
-

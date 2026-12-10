@@ -9,4 +9,3 @@ import type { QueueRegistry } from '../queues/queue-registry.js';
 export function registerFoundationSchedulers(_registry: QueueRegistry): void {
   logger.info('BullMQ scheduler registry ready (no domain schedules registered in Phase 1)');
 }
-

@@ -14,11 +14,7 @@ services:
     volumes:
       - ishaara_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test:
-        [
-          'CMD-SHELL',
-          'pg_isready -U ${POSTGRES_USER:-ishaara} -d ${POSTGRES_DB:-ishaara_db}',
-        ]
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-ishaara} -d ${POSTGRES_DB:-ishaara_db}']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -94,4 +90,3 @@ volumes:
 networks:
   ishaara_internal:
     driver: bridge
-

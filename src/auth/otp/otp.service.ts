@@ -56,4 +56,3 @@ export function maskPhoneNumber(phone: string): string {
 }
 
 export const otpService = new OtpService();
-

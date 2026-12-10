@@ -1,5 +1,8 @@
 import { env } from './env.js';
-import { DisabledStorageProvider, type StorageProvider } from '../providers/storage/storage.provider.js';
+import {
+  DisabledStorageProvider,
+  type StorageProvider,
+} from '../providers/storage/storage.provider.js';
 
 export interface StorageConfig {
   provider: typeof env.STORAGE_PROVIDER;
@@ -19,6 +22,7 @@ export function createStorageProvider(): StorageProvider {
   if (env.STORAGE_PROVIDER === 'disabled') {
     return new DisabledStorageProvider();
   }
-  throw new Error(`Storage provider "${env.STORAGE_PROVIDER}" adapter is reserved for implementation`);
+  throw new Error(
+    `Storage provider "${env.STORAGE_PROVIDER}" adapter is reserved for implementation`,
+  );
 }
-

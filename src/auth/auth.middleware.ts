@@ -1,9 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ForbiddenError, UnauthorizedError } from '../shared/errors/app-error.js';
-import {
-  resolveSessionFromHeaders,
-  type SessionResolver,
-} from './session.service.js';
+import { resolveSessionFromHeaders, type SessionResolver } from './session.service.js';
 
 export function createAuthenticateSessionMiddleware(
   resolver: SessionResolver = resolveSessionFromHeaders,
@@ -28,4 +25,3 @@ export function createAuthenticateSessionMiddleware(
     }
   };
 }
-
