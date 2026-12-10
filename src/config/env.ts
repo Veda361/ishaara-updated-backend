@@ -108,6 +108,13 @@ export const envSchema = z
     DIGILOCKER_CLIENT_ID: optionalNonEmpty,
     DIGILOCKER_CLIENT_SECRET: optionalNonEmpty,
 
+    // Realtime Tracking & Safety
+    TRACKING_REDIS_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(600),
+    TRACKING_MAX_STALE_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
+    TRACKING_HISTORY_RETENTION_DAYS: z.coerce.number().int().min(1).max(90).default(7),
+    TRACKING_PERSIST_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(300).default(15),
+    SOS_ESCALATION_DELAY_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+
     // Logging
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
@@ -235,6 +242,13 @@ export const envSchema = z
     }
 
     if (data.PAYMENT_PROVIDER === 'razorpay' || data.PAYMENT_PROVIDER === 'stripe') {
+      if (data.PAYMENT_PROVIDER === 'razorpay' && !data.PAYMENT_PUBLIC_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYMENT_PUBLIC_KEY'],
+          message: 'PAYMENT_PUBLIC_KEY is required when PAYMENT_PROVIDER is razorpay',
+        });
+      }
       if (!data.PAYMENT_SECRET_KEY || !data.PAYMENT_WEBHOOK_SECRET) {
         ctx.addIssue({
           code: 'custom',

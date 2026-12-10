@@ -27,6 +27,29 @@ import {
 } from '../../modules/payments/payments.schema.js';
 import { prepareAgencySettlementSchema } from '../../modules/settlements/settlements.schema.js';
 import {
+  createConversationSchema,
+  reportConversationSchema,
+  sendMessageSchema,
+} from '../../modules/messaging/messaging.schema.js';
+import { updateNotificationPreferencesSchema } from '../../modules/notifications/notifications.schema.js';
+import { createRatingSchema, reportRatingSchema } from '../../modules/ratings/ratings.schema.js';
+import {
+  createSosSchema,
+  resolveSosSchema,
+  sosActionNotesSchema,
+} from '../../modules/sos/sos.schema.js';
+import {
+  addInternalNoteSchema,
+  addTicketAttachmentSchema,
+  addTicketMessageSchema,
+  createSupportTicketSchema,
+  resolveSupportTicketSchema,
+} from '../../modules/support/support.schema.js';
+import {
+  ingestLocationSchema,
+  trackingLifecycleSchema,
+} from '../../modules/tracking/tracking.schema.js';
+import {
   onboardDriverSchema,
   submitDriverDocumentSchema,
   updateDriverProfileSchema,
@@ -826,13 +849,322 @@ openApiRegistry.registerPath({
   responses: defaultResponses,
 });
 
+// Phase 5 — Realtime Tracking, Messaging, SOS, Ratings, Support & Notifications
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/tracking/location',
+  tags: ['Tracking'],
+  summary: 'Ingest authenticated driver GPS location with anti-spoofing and approximate ETA',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: ingestLocationSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/tracking/journeys/{journeyId}/lifecycle',
+  tags: ['Tracking'],
+  summary: 'Advance driver journey tracking lifecycle state and emit realtime events',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: trackingLifecycleSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/tracking/journeys/{journeyId}',
+  tags: ['Tracking'],
+  summary: 'Retrieve current journey tracking status and latest live location (participant only)',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/tracking/journeys/{journeyId}/history',
+  tags: ['Tracking'],
+  summary: 'Retrieve bounded historical GPS breadcrumbs within retention window',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/conversations',
+  tags: ['Messaging'],
+  summary: 'Create or open booking-scoped passenger-driver conversation',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: createConversationSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/conversations',
+  tags: ['Messaging'],
+  summary: 'List private conversations for authenticated participant',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/conversations/{conversationId}/messages',
+  tags: ['Messaging'],
+  summary: 'List paginated messages in a participant conversation',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/conversations/{conversationId}/messages',
+  tags: ['Messaging'],
+  summary: 'Send idempotent sanitized message in a booking conversation',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: sendMessageSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/conversations/{conversationId}/read',
+  tags: ['Messaging'],
+  summary: 'Mark peer messages read and emit read receipts',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/conversations/{conversationId}/report',
+  tags: ['Messaging'],
+  summary: 'Report abuse in a conversation',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: reportConversationSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/sos',
+  tags: ['SOS & Safety'],
+  summary: 'Trigger emergency SOS incident (location permission optional)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: createSosSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/sos/me',
+  tags: ['SOS & Safety'],
+  summary: 'List user SOS incidents',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/sos/{incidentId}',
+  tags: ['SOS & Safety'],
+  summary: 'Get SOS incident details (strict participant, agency manager, or safety role gate)',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/sos/{incidentId}/acknowledge',
+  tags: ['SOS & Safety'],
+  summary: 'Acknowledge SOS incident (platform safety or agency manager)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: sosActionNotesSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/sos/{incidentId}/escalate',
+  tags: ['SOS & Safety'],
+  summary: 'Escalate active SOS incident',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: sosActionNotesSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/sos/{incidentId}/resolve',
+  tags: ['SOS & Safety'],
+  summary: 'Resolve or mark false alarm (platform safety roles only)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: resolveSosSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/sos/{incidentId}/close',
+  tags: ['SOS & Safety'],
+  summary: 'Close resolved SOS incident (platform safety roles only)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: sosActionNotesSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/ratings',
+  tags: ['Ratings'],
+  summary: 'Submit post-completion booking rating (1-5)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: createRatingSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/ratings/users/{userId}',
+  tags: ['Ratings'],
+  summary: 'Get sanitized user aggregate rating and reviews',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/ratings/bookings/{bookingId}',
+  tags: ['Ratings'],
+  summary: 'Get ratings submitted for a booking (participants/agency admin)',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/ratings/{ratingId}/report',
+  tags: ['Ratings'],
+  summary: 'Flag rating for moderation review',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: reportRatingSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/support/tickets',
+  tags: ['Support'],
+  summary: 'Create passenger, driver, or agency support ticket',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: createSupportTicketSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/support/tickets/me',
+  tags: ['Support'],
+  summary: 'List support tickets created by authenticated user',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/support/tickets/{ticketId}',
+  tags: ['Support'],
+  summary: 'Get support ticket detail (internal notes stripped for non-staff)',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/support/tickets/{ticketId}/messages',
+  tags: ['Support'],
+  summary: 'Reply to support ticket thread',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: addTicketMessageSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/support/tickets/{ticketId}/attachments',
+  tags: ['Support'],
+  summary: 'Attach metadata/private storage reference to support ticket',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: addTicketAttachmentSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/support/tickets/{ticketId}/internal-notes',
+  tags: ['Support'],
+  summary: 'Add internal staff note (support/platform staff only)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: addInternalNoteSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/support/tickets/{ticketId}/resolve',
+  tags: ['Support'],
+  summary: 'Resolve or close support ticket (support/platform staff only)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: resolveSupportTicketSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/notifications',
+  tags: ['Notifications'],
+  summary: 'List user in-app notification records',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/notifications/{notificationId}/read',
+  tags: ['Notifications'],
+  summary: 'Mark notification read',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/notifications/preferences',
+  tags: ['Notifications'],
+  summary: 'Get notification channel & emergency contact preferences',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'put',
+  path: '/notifications/preferences',
+  tags: ['Notifications'],
+  summary: 'Update notification channel & emergency contact preferences',
+  security: authSecurity,
+  request: {
+    body: { content: { 'application/json': { schema: updateNotificationPreferencesSchema } } },
+  },
+  responses: defaultResponses,
+});
+
 export function buildOpenApiDocument(serverUrl: string) {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({
     openapi: '3.1.0',
     info: {
       title: 'ISHAARA Backend API',
-      version: '0.4.0',
+      version: '0.5.0',
       description:
         'Centralized Modular Monolith API for ISHAARA Passenger App, Driver App, and Agency Owner Dashboard.',
     },

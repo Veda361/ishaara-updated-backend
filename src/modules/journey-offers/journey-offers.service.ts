@@ -1,7 +1,12 @@
 import { createMapsProvider } from '../../config/providers.js';
 import { JourneyProviderType, JourneyStatus } from '../../generated/prisma/enums.js';
 import { haversineDistanceMeters } from '../../providers/maps/geojson.js';
+import {
+  enqueueBookingNotificationJob,
+  enqueueRefundProcessingJob,
+} from '../../jobs/producers/phase4-jobs.js';
 import type { MapsProvider } from '../../providers/maps/maps.provider.js';
+import { bookingRealtimePublisher } from '../../realtime/publishers/booking-events.publisher.js';
 import {
   journeyRealtimePublisher,
   type JourneyRealtimePublisher,
@@ -324,6 +329,12 @@ export class JourneyOffersService {
           ? { publishedSeats: params.input.publishedSeats }
           : {}),
         ...(nextAvailableSeats !== undefined ? { availableSeats: nextAvailableSeats } : {}),
+        ...(existing.status === JourneyStatus.FULL &&
+        nextAvailableSeats !== undefined &&
+        nextAvailableSeats > 0 &&
+        nextDeparture.getTime() > Date.now()
+          ? { status: JourneyStatus.PUBLISHED }
+          : {}),
         ...(params.input.farePerSeatMinor !== undefined
           ? { farePerSeatMinor: params.input.farePerSeatMinor }
           : {}),
@@ -390,15 +401,55 @@ export class JourneyOffersService {
 
     await this.cache.invalidateSearchCache();
 
+    const { cascadedBookings, cascadedRefunds, ...journeyView } = cancelled;
+
+    if (cascadedRefunds && cascadedRefunds.length > 0) {
+      await Promise.all(
+        cascadedRefunds.map((refund) =>
+          enqueueRefundProcessingJob({
+            refundId: refund.refundId,
+            bookingId: refund.bookingId,
+            paymentTransactionId: refund.paymentTransactionId,
+          }),
+        ),
+      );
+    }
+
+    if (cascadedBookings && cascadedBookings.length > 0) {
+      for (const b of cascadedBookings) {
+        bookingRealtimePublisher.emitBookingCancelled({
+          bookingId: b.bookingId,
+          journeyId: journeyView.id,
+          passengerId: b.passengerUserId,
+          driverId: journeyView.driverProfileId,
+          agencyId: journeyView.agencyId,
+          cancelledBy: journeyView.agencyId ? 'AGENCY' : 'DRIVER',
+          ...(params.reason ? { reason: params.reason } : {}),
+          ...(params.requestId ? { correlationId: params.requestId } : {}),
+        });
+      }
+
+      await Promise.all(
+        cascadedBookings.map((b) =>
+          enqueueBookingNotificationJob({
+            bookingId: b.bookingId,
+            eventType: 'BOOKING_CANCELLED',
+            recipientUserId: b.passengerUserId,
+            idempotencyKey: `journey-cancel-notify:${b.bookingId}`,
+          }),
+        ),
+      );
+    }
+
     this.realtime.emitJourneyCancelled({
-      journeyId: cancelled.id,
-      driverId: cancelled.driverProfileId,
-      cancelledAt: (cancelled.cancelledAt ?? new Date()).toISOString(),
-      agencyId: cancelled.agencyId,
+      journeyId: journeyView.id,
+      driverId: journeyView.driverProfileId,
+      cancelledAt: (journeyView.cancelledAt ?? new Date()).toISOString(),
+      agencyId: journeyView.agencyId,
       ...(params.requestId ? { correlationId: params.requestId } : {}),
     });
 
-    return cancelled;
+    return journeyView;
   }
 }
 

@@ -24,9 +24,15 @@ import {
 import { createDriversRouter } from './modules/drivers/drivers.routes.js';
 import { createJourneyDiscoveryRouter } from './modules/journey-discovery/journey-discovery.routes.js';
 import { createJourneyOffersRouter } from './modules/journey-offers/journey-offers.routes.js';
+import { createMessagingRouter } from './modules/messaging/messaging.routes.js';
+import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
 import { createPassengersRouter } from './modules/passengers/passengers.routes.js';
 import { createPaymentsRouter } from './modules/payments/payments.routes.js';
+import { createRatingsRouter } from './modules/ratings/ratings.routes.js';
 import { createSettlementsRouter } from './modules/settlements/settlements.routes.js';
+import { createSosRouter } from './modules/sos/sos.routes.js';
+import { createSupportRouter } from './modules/support/support.routes.js';
+import { createTrackingRouter } from './modules/tracking/tracking.routes.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import { createVehiclesRouter } from './modules/vehicles/vehicles.routes.js';
 import {
@@ -189,7 +195,7 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
         environment: env.NODE_ENV,
         providers: providerStatusSummary,
       },
-      'ISHAARA API Phase 4 active',
+      'ISHAARA API Phase 5 active',
     );
   });
 
@@ -211,6 +217,12 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
   apiRouter.use('/bookings', createBookingsRouter({ authMiddleware }));
   apiRouter.use('/payments', createPaymentsRouter({ authMiddleware }));
   apiRouter.use('/settlements', createSettlementsRouter({ authMiddleware }));
+  apiRouter.use('/tracking', createTrackingRouter({ authMiddleware }));
+  apiRouter.use('/conversations', createMessagingRouter({ authMiddleware }));
+  apiRouter.use('/sos', createSosRouter({ authMiddleware }));
+  apiRouter.use('/ratings', createRatingsRouter({ authMiddleware }));
+  apiRouter.use('/support', createSupportRouter({ authMiddleware }));
+  apiRouter.use('/notifications', createNotificationsRouter({ authMiddleware }));
 
   app.use(env.API_PREFIX, apiRouter);
 

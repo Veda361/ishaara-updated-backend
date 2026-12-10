@@ -324,6 +324,40 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       );
     }
 
+    if (parsed.data.status === 'paid') {
+      const paymentsRaw = await this.requestRazorpay(
+        `/orders/${encodeURIComponent(providerOrderId)}/payments`,
+        { method: 'GET' },
+      );
+      const paymentsCollection = z
+        .object({
+          items: z.array(
+            z.object({
+              id: z.string().min(1),
+              status: z.string(),
+              amount: z.number().int().positive(),
+              currency: z.string().length(3),
+            }),
+          ),
+        })
+        .safeParse(paymentsRaw);
+
+      if (paymentsCollection.success) {
+        const capturedItem = paymentsCollection.data.items.find(
+          (item) => item.status === 'captured',
+        );
+        if (capturedItem) {
+          return {
+            providerOrderId: parsed.data.id,
+            providerPaymentId: capturedItem.id,
+            status: 'captured',
+            amountMinorUnits: capturedItem.amount,
+            currency: capturedItem.currency,
+          };
+        }
+      }
+    }
+
     return {
       providerOrderId: parsed.data.id,
       status: parsed.data.status === 'paid' ? 'captured' : 'pending',

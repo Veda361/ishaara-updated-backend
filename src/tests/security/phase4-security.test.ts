@@ -5,6 +5,11 @@ import { createApp } from '../../app.js';
 import { prisma } from '../../config/database.js';
 import { AccountStatus, GlobalRole } from '../../generated/prisma/enums.js';
 import { paymentsService } from '../../modules/payments/payments.service.js';
+import {
+  createSocketAuthMiddleware,
+  type AuthenticatedSocket,
+} from '../../realtime/socket-auth.js';
+import { authorizeRoomJoin } from '../../realtime/socket-authorization.js';
 
 const USER_A = '11111111-1111-4111-8111-111111111111';
 const USER_B = '22222222-2222-4222-8222-222222222222';
@@ -221,5 +226,40 @@ describe('Phase 4 Authorization, Webhook Forgery & Tenant Isolation Security Tes
       });
     expect(zeroSeats.status).toBe(422);
     expect(zeroSeats.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('enforces Socket.IO accountStatus check and journey/booking room participant authorization', async () => {
+    const suspendedSession = buildSession(USER_A);
+    suspendedSession.user.accountStatus = AccountStatus.SUSPENDED;
+    const authMw = createSocketAuthMiddleware(() => Promise.resolve(suspendedSession));
+
+    const err = await new Promise<Error | undefined>((resolve) => {
+      void authMw(
+        { id: 'sock-1', handshake: { headers: {} }, data: {} } as unknown as AuthenticatedSocket,
+        resolve,
+      );
+    });
+    expect(err?.message).toContain('FORBIDDEN');
+
+    const actor = buildSession(USER_A).user;
+    const allowedJourney = await authorizeRoomJoin(actor, `journey:${BOOKING_ID}`, {
+      isDriverOwner: () => Promise.resolve(false),
+      isAgencyMember: () => Promise.resolve(false),
+      isJourneyParticipant: (uid, jid) => Promise.resolve(uid === USER_A && jid === BOOKING_ID),
+      isBookingParticipant: () => Promise.resolve(false),
+    });
+    expect(allowedJourney.allowed).toBe(true);
+
+    const deniedJourney = await authorizeRoomJoin(
+      buildSession(USER_B).user,
+      `journey:${BOOKING_ID}`,
+      {
+        isDriverOwner: () => Promise.resolve(false),
+        isAgencyMember: () => Promise.resolve(false),
+        isJourneyParticipant: (uid) => Promise.resolve(uid === USER_A),
+        isBookingParticipant: () => Promise.resolve(false),
+      },
+    );
+    expect(deniedJourney.allowed).toBe(false);
   });
 });

@@ -13,6 +13,7 @@ export const QUEUE_NAMES = {
   REFUND_PROCESSING: 'refund-processing',
   SETTLEMENT_PROCESSING: 'settlement-processing',
   SOS_ESCALATION: 'sos-escalation',
+  DATA_RETENTION: 'data-retention',
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

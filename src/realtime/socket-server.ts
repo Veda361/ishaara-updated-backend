@@ -7,6 +7,7 @@ import { createRedisClient } from '../config/redis.js';
 import { socketConfig } from '../config/socket.js';
 import { attachBookingSocketIoEmitter } from './publishers/booking-events.publisher.js';
 import { attachSocketIoEmitter } from './publishers/journey-events.publisher.js';
+import { attachPhase5SocketIoEmitter } from './publishers/phase5-events.publisher.js';
 import { ROOM_BUILDERS } from './rooms/room-names.js';
 import { createSocketAuthMiddleware, type AuthenticatedSocket } from './socket-auth.js';
 import { authorizeRoomJoin } from './socket-authorization.js';
@@ -94,12 +95,14 @@ export async function createSocketServer(
 
   attachSocketIoEmitter(io);
   attachBookingSocketIoEmitter(io);
+  attachPhase5SocketIoEmitter(io);
 
   return {
     io,
     async close(): Promise<void> {
       attachSocketIoEmitter(null);
       attachBookingSocketIoEmitter(null);
+      attachPhase5SocketIoEmitter(null);
       await new Promise<void>((resolve) => {
         void io.close(() => {
           resolve();

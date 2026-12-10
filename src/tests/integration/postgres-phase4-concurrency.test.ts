@@ -22,6 +22,7 @@ import {
 } from '../../generated/prisma/enums.js';
 import { processBookingExpirationSweep } from '../../jobs/workers/phase4-workers.js';
 import { bookingsService } from '../../modules/bookings/bookings.service.js';
+import { journeyOffersService } from '../../modules/journey-offers/journey-offers.service.js';
 import { PaymentsService } from '../../modules/payments/payments.service.js';
 import { settlementsService } from '../../modules/settlements/settlements.service.js';
 import { MockPaymentProvider } from '../../providers/payments/payment-providers.js';
@@ -488,6 +489,19 @@ describe.skipIf(!runPostgis)(
       });
       expect(Number(settlement.netPayoutMinor)).toBe(7_500);
 
+      // Duplicate overlapping settlement claim is rejected cleanly while PENDING settlement exists
+      await expect(
+        settlementsService.prepareAgencySettlement({
+          agencyId,
+          actorUserId: agencyOwnerId,
+          input: {
+            periodStart: new Date(Date.now() - 43_200_000).toISOString(),
+            periodEnd: new Date(Date.now() + 43_200_000).toISOString(),
+            currency: 'INR',
+          },
+        }),
+      ).rejects.toThrow(ConflictError);
+
       // 8. Cancel confirmed booking (>24h -> 100% refund = 55000) and process refund cleanly
       const cancelled = await bookingsService.cancelBooking({ userId: buyerId }, booking.id, {
         reason: 'Travel plans changed more than 48h in advance',
@@ -526,6 +540,106 @@ describe.skipIf(!runPostgis)(
         .reduce((acc, e) => acc + e.amountMinorUnits, 0n);
       expect(rDebit).toBe(55_000n);
       expect(rCredit).toBe(55_000n);
+
+      // 9. Late webhook payment.captured on an EXPIRED booking auto-creates a 100% refund without rolling back
+      const secondBuyerId = passengerIds[1];
+      expect(secondBuyerId).toBeDefined();
+      if (secondBuyerId) {
+        const { booking: expiringBooking } = await bookingsService.createBooking(
+          { userId: secondBuyerId },
+          {
+            journeyId: agencyJourneyId,
+            seatsRequested: 1,
+            pickupLabel: 'Late Pay Pickup',
+            pickupCoordinates: { latitude: 13.1986, longitude: 77.7066 },
+            dropoffLabel: 'Late Pay Drop',
+            dropoffCoordinates: { latitude: 12.2958, longitude: 76.6394 },
+            idempotencyKey: `late-book-${suffix}`,
+          },
+        );
+        createdBookingIds.push(expiringBooking.id);
+        await bookingsService.acceptBooking({ userId: agencyOwnerId }, expiringBooking.id);
+        const { payment: lateOrder } = await paymentsService.createPaymentOrder(
+          { userId: secondBuyerId },
+          { bookingId: expiringBooking.id, idempotencyKey: `late-ord-${suffix}` },
+        );
+
+        await prisma.booking.update({
+          where: { id: expiringBooking.id },
+          data: { status: BookingStatus.EXPIRED },
+        });
+        await prisma.seatReservation.update({
+          where: { bookingId: expiringBooking.id },
+          data: { status: SeatReservationStatus.EXPIRED },
+        });
+
+        const lateWebhookBuf = Buffer.from(
+          JSON.stringify({
+            eventId: `evt_late_${suffix}`,
+            eventType: 'payment.captured',
+            providerOrderId: lateOrder.providerOrderId,
+            providerPaymentId: `pay_late_${randomUUID()}`,
+            amountMinorUnits: lateOrder.amountMinorUnits,
+            currency: 'INR',
+          }),
+        );
+        const lateWebhookSig = createHmac('sha256', webhookSecret)
+          .update(lateWebhookBuf)
+          .digest('hex');
+
+        const lateWebhookRes = await paymentsService.handleWebhook({
+          providerName: 'mock-dev',
+          rawBody: lateWebhookBuf,
+          signature: lateWebhookSig,
+        });
+        expect(lateWebhookRes.accepted).toBe(true);
+        expect(lateWebhookRes.duplicate).toBe(false);
+
+        const lateEvt = await prisma.paymentWebhookEvent.findUnique({
+          where: { providerEventId: `evt_late_${suffix}` },
+        });
+        if (lateEvt) {
+          createdWebhookEventIds.push(lateEvt.id);
+        }
+
+        const autoRefund = await prisma.refundTransaction.findFirstOrThrow({
+          where: { bookingId: expiringBooking.id },
+        });
+        expect(autoRefund.amountMinorUnits).toBe(lateOrder.amountMinorUnits);
+        expect(autoRefund.idempotencyKey).toBe(`late-capture-refund:${lateOrder.id}`);
+      }
+
+      // 10. Parent JourneyOffer cancellation cascades cleanly to active bookings & releases seat holds
+      const thirdBuyerId = passengerIds[2];
+      expect(thirdBuyerId).toBeDefined();
+      if (thirdBuyerId) {
+        const { booking: cascadeBooking } = await bookingsService.createBooking(
+          { userId: thirdBuyerId },
+          {
+            journeyId: agencyJourneyId,
+            seatsRequested: 1,
+            pickupLabel: 'Cascade Pickup',
+            pickupCoordinates: { latitude: 13.1986, longitude: 77.7066 },
+            dropoffLabel: 'Cascade Drop',
+            dropoffCoordinates: { latitude: 12.2958, longitude: 76.6394 },
+            idempotencyKey: `casc-book-${suffix}`,
+          },
+        );
+        createdBookingIds.push(cascadeBooking.id);
+
+        await journeyOffersService.cancelJourney({
+          actorUserId: agencyOwnerId,
+          journeyId: agencyJourneyId,
+          reason: 'Vehicle maintenance',
+        });
+
+        const updatedCascadeBooking = await prisma.booking.findUniqueOrThrow({
+          where: { id: cascadeBooking.id },
+          include: { seatReservation: true },
+        });
+        expect(updatedCascadeBooking.status).toBe(BookingStatus.CANCELLED);
+        expect(updatedCascadeBooking.seatReservation?.status).toBe(SeatReservationStatus.RELEASED);
+      }
     });
   },
 );

@@ -10,6 +10,7 @@ import {
 } from '../../generated/prisma/enums.js';
 import { seatReservationService } from '../../modules/bookings/seat-reservation.service.js';
 import { journeySearchCache } from '../../modules/journey-discovery/journey-cache.service.js';
+import { notificationsService } from '../../modules/notifications/notifications.service.js';
 import { paymentsService } from '../../modules/payments/payments.service.js';
 import { bookingRealtimePublisher } from '../../realtime/publishers/booking-events.publisher.js';
 import { recordAuditLog } from '../../shared/utils/audit-log.js';
@@ -20,6 +21,7 @@ import {
   type RefundProcessingJobPayload,
   type SettlementProcessingJobPayload,
 } from '../producers/phase4-jobs.js';
+import type { UserNotificationDispatchPayload } from '../producers/phase5-jobs.js';
 import { QUEUE_NAMES } from '../queues/queue-names.js';
 import type { WorkerRegistry } from './worker-factory.js';
 
@@ -222,9 +224,15 @@ export async function registerPhase4Workers(registry: WorkerRegistry): Promise<v
     concurrency: 2,
   });
 
-  await registry.registerWorker<BookingNotificationJobPayload>({
+  await registry.registerWorker<BookingNotificationJobPayload | UserNotificationDispatchPayload>({
     queueName: QUEUE_NAMES.NOTIFICATIONS,
-    processor: processBookingNotificationJob,
+    processor: async (job) => {
+      if ('userId' in job.data) {
+        await notificationsService.dispatchUserNotification(job.data);
+        return;
+      }
+      await processBookingNotificationJob(job as Job<BookingNotificationJobPayload>);
+    },
     concurrency: 4,
   });
 

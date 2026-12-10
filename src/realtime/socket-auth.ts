@@ -5,6 +5,7 @@ import {
   type SessionResolver,
 } from '../auth/session.service.js';
 import { logger } from '../config/logger.js';
+import { ACCOUNT_STATUSES } from '../shared/constants/roles.js';
 
 export interface AuthenticatedSocketData {
   user: AuthenticatedUser;
@@ -27,8 +28,11 @@ export function createSocketAuthMiddleware(resolver: SessionResolver = resolveSe
         return;
       }
 
-      if (!authContext.user.isActive) {
-        next(new Error('FORBIDDEN: Account is inactive'));
+      if (
+        !authContext.user.isActive ||
+        authContext.user.accountStatus !== ACCOUNT_STATUSES.ACTIVE
+      ) {
+        next(new Error('FORBIDDEN: Account is inactive or suspended'));
         return;
       }
 

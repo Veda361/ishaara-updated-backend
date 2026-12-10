@@ -5,12 +5,14 @@ const redactPaths = [
   'req.headers.authorization',
   'req.headers.cookie',
   'req.headers["x-webhook-signature"]',
+  'req.headers["x-razorpay-signature"]',
   'res.headers["set-cookie"]',
   '*.password',
   '*.otp',
   '*.code',
   '*.token',
   '*.secret',
+  '*.signingSecret',
   '*.apiKey',
 ];
 

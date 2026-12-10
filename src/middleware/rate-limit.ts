@@ -45,6 +45,7 @@ export function createApiRateLimiter() {
     limit: 120,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
+    passOnStoreError: true,
     ...(store ? { store } : {}),
     handler: buildRateLimitResponse,
   });
@@ -57,6 +58,7 @@ export function createOtpRateLimiter() {
     limit: 5,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
+    passOnStoreError: true,
     ...(store ? { store } : {}),
     handler: buildRateLimitResponse,
   });
@@ -69,6 +71,33 @@ export function createSearchRateLimiter() {
     limit: 30,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
+    passOnStoreError: true,
+    ...(store ? { store } : {}),
+    handler: buildRateLimitResponse,
+  });
+}
+
+export function createLocationIngestRateLimiter() {
+  const store = createRedisStore('ishaara:rl:location:');
+  return rateLimit({
+    windowMs: 60_000,
+    limit: 60,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    passOnStoreError: true,
+    ...(store ? { store } : {}),
+    handler: buildRateLimitResponse,
+  });
+}
+
+export function createMessageRateLimiter() {
+  const store = createRedisStore('ishaara:rl:msg:');
+  return rateLimit({
+    windowMs: 60_000,
+    limit: 30,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    passOnStoreError: true,
     ...(store ? { store } : {}),
     handler: buildRateLimitResponse,
   });

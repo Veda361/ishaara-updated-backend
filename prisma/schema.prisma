@@ -236,6 +236,96 @@ enum SettlementStatus {
   FAILED
 }
 
+enum TrackingSessionStatus {
+  TRACKING_STARTED
+  LOCATION_UPDATED
+  JOURNEY_STARTED
+  JOURNEY_ARRIVED
+  JOURNEY_COMPLETED
+  TRACKING_STOPPED
+}
+
+enum ConversationStatus {
+  ACTIVE
+  ARCHIVED
+  REPORTED
+}
+
+enum MessageDeliveryStatus {
+  SENT
+  DELIVERED
+  READ
+}
+
+enum SosIncidentStatus {
+  OPEN
+  ACKNOWLEDGED
+  ESCALATED
+  RESOLVED
+  CLOSED
+  FALSE_ALARM
+}
+
+enum SosIncidentType {
+  MEDICAL
+  ACCIDENT
+  SECURITY_THREAT
+  ROUTE_DEVIATION
+  VEHICLE_BREAKDOWN
+  OTHER
+}
+
+enum RatingDirection {
+  PASSENGER_TO_DRIVER
+  DRIVER_TO_PASSENGER
+}
+
+enum RatingModerationStatus {
+  PUBLISHED
+  REPORTED
+  HIDDEN
+}
+
+enum SupportTicketCategory {
+  BOOKING_ISSUE
+  PAYMENT_REFUND
+  SAFETY_INCIDENT
+  DRIVER_BEHAVIOR
+  ACCOUNT_VERIFICATION
+  APP_BUG
+  OTHER
+}
+
+enum SupportTicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_FOR_USER
+  RESOLVED
+  CLOSED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+}
+
+enum NotificationDeliveryStatus {
+  QUEUED
+  DISPATCHED
+  SKIPPED_DISABLED
+  SKIPPED_PREFERENCE
+  FAILED
+}
+
 model User {
   id                  String        @id @default(uuid()) @db.Uuid
   name                String
@@ -272,6 +362,24 @@ model User {
   paymentTransactions       PaymentTransaction[]
   requestedRefunds          RefundTransaction[]         @relation("RefundRequester")
   ledgerAccounts            LedgerAccount[]
+  passengerConversations    Conversation[]              @relation("ConversationPassenger")
+  driverConversations       Conversation[]              @relation("ConversationDriver")
+  conversationParticipants  ConversationParticipant[]
+  sentMessages              Message[]                   @relation("MessageSender")
+  messageReceipts           MessageReceipt[]
+  triggeredSosIncidents     SosIncident[]               @relation("SosTriggeredBy")
+  acknowledgedSosIncidents  SosIncident[]               @relation("SosAcknowledgedBy")
+  resolvedSosIncidents      SosIncident[]               @relation("SosResolvedBy")
+  sosHistoryActions         SosIncidentHistory[]        @relation("SosHistoryActor")
+  ratingsGiven              Rating[]                    @relation("RatingRater")
+  ratingsReceived           Rating[]                    @relation("RatingRatee")
+  createdSupportTickets     SupportTicket[]             @relation("TicketCreator")
+  assignedSupportTickets    SupportTicket[]             @relation("TicketAssignee")
+  supportTicketMessages     SupportTicketMessage[]      @relation("SupportMessageSender")
+  supportAttachments        SupportTicketAttachment[] @relation("SupportAttachmentUploader")
+  supportInternalNotes      SupportInternalNote[]       @relation("SupportInternalNoteAuthor")
+  notificationPreference    NotificationPreference?
+  notifications             NotificationRecord[]
 
   @@index([phoneNumber])
   @@index([globalRole])
@@ -366,6 +474,8 @@ model DriverProfile {
   vehicleAssignments VehicleAssignment[]
   journeyOffers      JourneyOffer[]
   settlements        SettlementRecord[]
+  trackingSessions   JourneyTrackingSession[]
+  locationHistory    DriverLocationHistory[]
 
   @@index([verificationStatus])
   @@index([workflowStatus])
@@ -407,6 +517,9 @@ model Agency {
   bookings           Booking[]
   ledgerAccounts     LedgerAccount[]
   settlements        SettlementRecord[]
+  trackingSessions   JourneyTrackingSession[]
+  sosIncidents       SosIncident[]
+  supportTickets     SupportTicket[]
 
   @@index([slug])
   @@index([ownerId])
@@ -503,7 +616,8 @@ model StorageObject {
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
 
-  documentRecord DocumentRecord?
+  documentRecord     DocumentRecord?
+  supportAttachments SupportTicketAttachment[]
 
   @@index([ownerUserId, uploadStatus])
   @@index([uploadStatus, createdAt])
@@ -718,6 +832,11 @@ model JourneyOffer {
 
   bookings         Booking[]
   seatReservations SeatReservation[]
+  trackingSession  JourneyTrackingSession?
+  locationHistory  DriverLocationHistory[]
+  conversations    Conversation[]
+  sosIncidents     SosIncident[]
+  ratings          Rating[]
 
   @@index([status])
   @@index([departureTime])
@@ -767,6 +886,10 @@ model Booking {
   statusHistory   BookingStatusHistory[]
   payments        PaymentTransaction[]
   refunds         RefundTransaction[]
+  conversation    Conversation?
+  sosIncidents    SosIncident[]
+  ratings         Rating[]
+  supportTickets  SupportTicket[]
 
   @@index([journeyId, status])
   @@index([passengerUserId, createdAt])
@@ -834,6 +957,7 @@ model PaymentTransaction {
   updatedAt         DateTime      @updatedAt
 
   refunds RefundTransaction[]
+  supportTickets SupportTicket[]
 
   @@index([bookingId, status])
   @@index([passengerUserId, createdAt])
@@ -956,4 +1080,339 @@ model SettlementRecord {
   @@index([agencyId, status])
   @@index([driverProfileId, status])
   @@map("settlement_records")
+}
+
+model JourneyTrackingSession {
+  id                       String                @id @default(uuid()) @db.Uuid
+  journeyId                String                @unique @db.Uuid
+  journey                  JourneyOffer          @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  driverProfileId          String                @db.Uuid
+  driverProfile            DriverProfile         @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  agencyId                 String?               @db.Uuid
+  agency                   Agency?               @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  status                   TrackingSessionStatus @default(TRACKING_STARTED)
+  lastLatitude             Float?
+  lastLongitude            Float?
+  lastHeading              Float?
+  lastSpeedKmh             Float?
+  lastAccuracyMeters       Float?
+  lastLocationAt           DateTime?
+  remainingDistanceMeters  Int?
+  estimatedDurationSeconds Int?
+  estimatedArrivalAt       DateTime?
+  etaIsApproximate         Boolean               @default(true)
+  startedAt                DateTime              @default(now())
+  arrivedAt                DateTime?
+  completedAt              DateTime?
+  stoppedAt                DateTime?
+  expiresAt                DateTime
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime              @updatedAt
+
+  locationHistory DriverLocationHistory[]
+
+  @@index([driverProfileId, status])
+  @@index([agencyId, status])
+  @@index([expiresAt])
+  @@map("journey_tracking_sessions")
+}
+
+model DriverLocationHistory {
+  id              String                 @id @default(uuid()) @db.Uuid
+  sessionId       String                 @db.Uuid
+  session         JourneyTrackingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  journeyId       String                 @db.Uuid
+  journey         JourneyOffer           @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  driverProfileId String                 @db.Uuid
+  driverProfile   DriverProfile          @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  latitude        Float
+  longitude       Float
+  accuracyMeters  Float?
+  speedKmh        Float?
+  heading         Float?
+  recordedAt      DateTime
+  expiresAt       DateTime
+  createdAt       DateTime               @default(now())
+
+  @@index([journeyId, recordedAt])
+  @@index([sessionId, recordedAt])
+  @@index([expiresAt])
+  @@map("driver_location_history")
+}
+
+model Conversation {
+  id               String             @id @default(uuid()) @db.Uuid
+  bookingId        String             @unique @db.Uuid
+  booking          Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  journeyId        String             @db.Uuid
+  journey          JourneyOffer       @relation(fields: [journeyId], references: [id], onDelete: Restrict)
+  passengerUserId  String             @db.Uuid
+  passenger        User               @relation("ConversationPassenger", fields: [passengerUserId], references: [id], onDelete: Restrict)
+  driverUserId     String             @db.Uuid
+  driver           User               @relation("ConversationDriver", fields: [driverUserId], references: [id], onDelete: Restrict)
+  status           ConversationStatus @default(ACTIVE)
+  lastMessageAt    DateTime?
+  reportedByUserId String?            @db.Uuid
+  reportedReason   String?
+  reportedAt       DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  participants ConversationParticipant[]
+  messages     Message[]
+
+  @@index([passengerUserId, updatedAt])
+  @@index([driverUserId, updatedAt])
+  @@index([status])
+  @@map("conversations")
+}
+
+model ConversationParticipant {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String       @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String       @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleLabel      String
+  lastReadAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_participants")
+}
+
+model Message {
+  id             String                @id @default(uuid()) @db.Uuid
+  conversationId String                @db.Uuid
+  conversation   Conversation          @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderUserId   String                @db.Uuid
+  sender         User                  @relation("MessageSender", fields: [senderUserId], references: [id], onDelete: Restrict)
+  body           String
+  sanitizedBody  String
+  deliveryStatus MessageDeliveryStatus @default(SENT)
+  idempotencyKey String                @unique
+  deliveredAt    DateTime?
+  readAt         DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime              @default(now())
+
+  receipts MessageReceipt[]
+
+  @@index([conversationId, createdAt])
+  @@index([senderUserId, createdAt])
+  @@map("messages")
+}
+
+model MessageReceipt {
+  id          String    @id @default(uuid()) @db.Uuid
+  messageId   String    @db.Uuid
+  message     Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId      String    @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveredAt DateTime?
+  readAt      DateTime?
+
+  @@unique([messageId, userId])
+  @@index([userId, readAt])
+  @@map("message_receipts")
+}
+
+model SosIncident {
+  id                        String            @id @default(uuid()) @db.Uuid
+  triggeredByUserId         String            @db.Uuid
+  triggeredBy               User              @relation("SosTriggeredBy", fields: [triggeredByUserId], references: [id], onDelete: Restrict)
+  bookingId                 String?           @db.Uuid
+  booking                   Booking?          @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  journeyId                 String?           @db.Uuid
+  journey                   JourneyOffer?     @relation(fields: [journeyId], references: [id], onDelete: Restrict)
+  agencyId                  String?           @db.Uuid
+  agency                    Agency?           @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  incidentType              SosIncidentType
+  status                    SosIncidentStatus @default(OPEN)
+  latitude                  Float?
+  longitude                 Float?
+  accuracyMeters            Float?
+  description               String?
+  acknowledgedByUserId      String?           @db.Uuid
+  acknowledgedBy            User?             @relation("SosAcknowledgedBy", fields: [acknowledgedByUserId], references: [id], onDelete: SetNull)
+  acknowledgedAt            DateTime?
+  escalatedAt               DateTime?
+  resolvedByUserId          String?           @db.Uuid
+  resolvedBy                User?             @relation("SosResolvedBy", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  resolvedAt                DateTime?
+  closedAt                  DateTime?
+  resolutionNotes           String?
+  emergencyContactsNotified Json?
+  idempotencyKey            String            @unique
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
+
+  history SosIncidentHistory[]
+
+  @@index([triggeredByUserId, createdAt])
+  @@index([agencyId, status])
+  @@index([status, createdAt])
+  @@index([journeyId])
+  @@index([bookingId])
+  @@map("sos_incidents")
+}
+
+model SosIncidentHistory {
+  id          String             @id @default(uuid()) @db.Uuid
+  incidentId  String             @db.Uuid
+  incident    SosIncident        @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  fromStatus  SosIncidentStatus?
+  toStatus    SosIncidentStatus
+  actorUserId String?            @db.Uuid
+  actor       User?              @relation("SosHistoryActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  notes       String?
+  createdAt   DateTime           @default(now())
+
+  @@index([incidentId, createdAt])
+  @@map("sos_incident_history")
+}
+
+model Rating {
+  id               String                 @id @default(uuid()) @db.Uuid
+  bookingId        String                 @db.Uuid
+  booking          Booking                @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  journeyId        String                 @db.Uuid
+  journey          JourneyOffer           @relation(fields: [journeyId], references: [id], onDelete: Restrict)
+  raterUserId      String                 @db.Uuid
+  rater            User                   @relation("RatingRater", fields: [raterUserId], references: [id], onDelete: Restrict)
+  rateeUserId      String                 @db.Uuid
+  ratee            User                   @relation("RatingRatee", fields: [rateeUserId], references: [id], onDelete: Restrict)
+  direction        RatingDirection
+  score            Int
+  reviewText       String?
+  moderationStatus RatingModerationStatus @default(PUBLISHED)
+  reportedByUserId String?                @db.Uuid
+  reportedReason   String?
+  reportedAt       DateTime?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@unique([bookingId, raterUserId, direction])
+  @@index([rateeUserId, moderationStatus, createdAt])
+  @@index([bookingId])
+  @@map("ratings")
+}
+
+model SupportTicket {
+  id                   String                @id @default(uuid()) @db.Uuid
+  createdByUserId      String                @db.Uuid
+  createdBy            User                  @relation("TicketCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  agencyId             String?               @db.Uuid
+  agency               Agency?               @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  bookingId            String?               @db.Uuid
+  booking              Booking?              @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  paymentTransactionId String?               @db.Uuid
+  paymentTransaction   PaymentTransaction?   @relation(fields: [paymentTransactionId], references: [id], onDelete: SetNull)
+  assignedToUserId     String?               @db.Uuid
+  assignedTo           User?                 @relation("TicketAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  category             SupportTicketCategory
+  priority             SupportTicketPriority @default(MEDIUM)
+  status               SupportTicketStatus   @default(OPEN)
+  subject              String
+  description          String
+  resolutionSummary    String?
+  resolvedAt           DateTime?
+  closedAt             DateTime?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  messages      SupportTicketMessage[]
+  attachments   SupportTicketAttachment[]
+  internalNotes SupportInternalNote[]
+
+  @@index([createdByUserId, createdAt])
+  @@index([agencyId, status])
+  @@index([status, priority])
+  @@map("support_tickets")
+}
+
+model SupportTicketMessage {
+  id           String        @id @default(uuid()) @db.Uuid
+  ticketId     String        @db.Uuid
+  ticket       SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  senderUserId String        @db.Uuid
+  sender       User          @relation("SupportMessageSender", fields: [senderUserId], references: [id], onDelete: Restrict)
+  body         String
+  isFromStaff  Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_messages")
+}
+
+model SupportTicketAttachment {
+  id               String         @id @default(uuid()) @db.Uuid
+  ticketId         String         @db.Uuid
+  ticket           SupportTicket  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  uploadedByUserId String         @db.Uuid
+  uploadedBy       User           @relation("SupportAttachmentUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  storageObjectId  String?        @db.Uuid
+  storageObject    StorageObject? @relation(fields: [storageObjectId], references: [id], onDelete: SetNull)
+  fileName         String
+  mimeType         String
+  sizeBytes        Int
+  createdAt        DateTime       @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_attachments")
+}
+
+model SupportInternalNote {
+  id           String        @id @default(uuid()) @db.Uuid
+  ticketId     String        @db.Uuid
+  ticket       SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorUserId String        @db.Uuid
+  author       User          @relation("SupportInternalNoteAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+  note         String
+  createdAt    DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("support_internal_notes")
+}
+
+model NotificationPreference {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @unique @db.Uuid
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  journeyUpdates    Boolean  @default(true)
+  messagesEnabled   Boolean  @default(true)
+  supportUpdates    Boolean  @default(true)
+  ratingReminders   Boolean  @default(true)
+  marketingEnabled  Boolean  @default(false)
+  emailEnabled      Boolean  @default(true)
+  smsEnabled        Boolean  @default(false)
+  pushEnabled       Boolean  @default(true)
+  emergencyContacts Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("notification_preferences")
+}
+
+model NotificationRecord {
+  id             String                     @id @default(uuid()) @db.Uuid
+  userId         String                     @db.Uuid
+  user           User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventType      String
+  channel        NotificationChannel
+  title          String
+  body           String
+  metadata       Json?
+  deliveryStatus NotificationDeliveryStatus @default(QUEUED)
+  providerName   String?
+  failureReason  String?
+  idempotencyKey String                     @unique
+  readAt         DateTime?
+  dispatchedAt   DateTime?
+  createdAt      DateTime                   @default(now())
+
+  @@index([userId, createdAt])
+  @@index([deliveryStatus, createdAt])
+  @@map("notification_records")
 }

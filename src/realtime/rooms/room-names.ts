@@ -1,4 +1,5 @@
-export type RoomScope = 'user' | 'driver' | 'agency' | 'journey' | 'booking' | 'sos';
+export type RoomScope =
+  'user' | 'driver' | 'agency' | 'journey' | 'booking' | 'conversation' | 'sos';
 
 export const ROOM_BUILDERS = {
   user: (userId: string) => `user:${userId}` as const,
@@ -6,10 +7,11 @@ export const ROOM_BUILDERS = {
   agency: (agencyId: string) => `agency:${agencyId}` as const,
   journey: (journeyId: string) => `journey:${journeyId}` as const,
   booking: (bookingId: string) => `booking:${bookingId}` as const,
+  conversation: (conversationId: string) => `conversation:${conversationId}` as const,
   sos: (incidentId: string) => `sos:${incidentId}` as const,
 } as const;
 
-const ROOM_PATTERN = /^(user|driver|agency|journey|booking|sos):([0-9a-fA-F-]{36})$/;
+const ROOM_PATTERN = /^(user|driver|agency|journey|booking|conversation|sos):([0-9a-fA-F-]{36})$/;
 
 export interface ParsedRoom {
   scope: RoomScope;

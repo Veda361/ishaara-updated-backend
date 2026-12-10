@@ -1,6 +1,6 @@
 import type { AuthenticatedUser } from '../auth/session.service.js';
 import { prisma } from '../config/database.js';
-import { AgencyRole } from '../generated/prisma/enums.js';
+import { AgencyRole, BookingStatus } from '../generated/prisma/enums.js';
 import { parseRoomName } from './rooms/room-names.js';
 
 export interface RoomAuthorizationResult {
@@ -12,6 +12,9 @@ export interface RoomAuthorizationStore {
   isDriverOwner(userId: string, driverProfileId: string): Promise<boolean>;
   isAgencyMember(userId: string, agencyId: string): Promise<boolean>;
   isBookingParticipant?(userId: string, bookingId: string): Promise<boolean>;
+  isJourneyParticipant?(userId: string, journeyId: string): Promise<boolean>;
+  isConversationParticipant?(userId: string, conversationId: string): Promise<boolean>;
+  isSosAuthorized?(user: AuthenticatedUser, incidentId: string): Promise<boolean>;
 }
 
 const defaultRoomAuthorizationStore: RoomAuthorizationStore = {
@@ -64,6 +67,99 @@ const defaultRoomAuthorizationStore: RoomAuthorizationStore = {
     });
     return adminMembership !== null;
   },
+
+  async isJourneyParticipant(userId: string, journeyId: string): Promise<boolean> {
+    const journey = await prisma.journeyOffer.findUnique({
+      where: { id: journeyId },
+      select: {
+        agencyId: true,
+        driverProfile: { select: { userId: true } },
+      },
+    });
+    if (!journey) {
+      return false;
+    }
+    if (journey.driverProfile.userId === userId) {
+      return true;
+    }
+    if (journey.agencyId) {
+      const agencyAdmin = await prisma.agencyMembership.findFirst({
+        where: {
+          agencyId: journey.agencyId,
+          userId,
+          isActive: true,
+          role: { in: [AgencyRole.AGENCY_OWNER, AgencyRole.AGENCY_MANAGER] },
+        },
+        select: { id: true },
+      });
+      if (agencyAdmin) {
+        return true;
+      }
+    }
+    const activeBooking = await prisma.booking.findFirst({
+      where: {
+        journeyId,
+        passengerUserId: userId,
+        status: {
+          in: [BookingStatus.PENDING, BookingStatus.ACCEPTED, BookingStatus.CONFIRMED],
+        },
+      },
+      select: { id: true },
+    });
+    return activeBooking !== null;
+  },
+
+  async isConversationParticipant(userId: string, conversationId: string): Promise<boolean> {
+    const participant = await prisma.conversationParticipant.findUnique({
+      where: {
+        conversationId_userId: { conversationId, userId },
+      },
+      select: { id: true },
+    });
+    return participant !== null;
+  },
+
+  async isSosAuthorized(user: AuthenticatedUser, incidentId: string): Promise<boolean> {
+    if (user.isPlatformReviewer) {
+      return true;
+    }
+
+    const incident = await prisma.sosIncident.findUnique({
+      where: { id: incidentId },
+      select: {
+        triggeredByUserId: true,
+        agencyId: true,
+        booking: { select: { passengerUserId: true } },
+        journey: { select: { driverProfile: { select: { userId: true } } } },
+      },
+    });
+    if (!incident) {
+      return false;
+    }
+
+    if (
+      incident.triggeredByUserId === user.id ||
+      incident.booking?.passengerUserId === user.id ||
+      incident.journey?.driverProfile.userId === user.id
+    ) {
+      return true;
+    }
+
+    if (!incident.agencyId) {
+      return false;
+    }
+
+    const safetyAdmin = await prisma.agencyMembership.findFirst({
+      where: {
+        agencyId: incident.agencyId,
+        userId: user.id,
+        isActive: true,
+        role: { in: [AgencyRole.AGENCY_OWNER, AgencyRole.AGENCY_MANAGER] },
+      },
+      select: { id: true },
+    });
+    return safetyAdmin !== null;
+  },
 };
 
 /**
@@ -113,11 +209,43 @@ export async function authorizeRoomJoin(
         : { allowed: false, reason: 'User is not authorized for requested booking room' };
     }
 
-    case 'journey':
-    case 'sos':
-      return {
-        allowed: false,
-        reason: `Room scope "${parsed.scope}" authorization will be enabled when its domain module is implemented`,
-      };
+    case 'journey': {
+      if (!store.isJourneyParticipant) {
+        return {
+          allowed: false,
+          reason: 'Journey room authorization store not configured',
+        };
+      }
+      const allowed = await store.isJourneyParticipant(user.id, parsed.resourceId);
+      return allowed
+        ? { allowed: true }
+        : { allowed: false, reason: 'User is not authorized for requested journey room' };
+    }
+
+    case 'conversation': {
+      if (!store.isConversationParticipant) {
+        return {
+          allowed: false,
+          reason: 'Conversation room authorization store not configured',
+        };
+      }
+      const allowed = await store.isConversationParticipant(user.id, parsed.resourceId);
+      return allowed
+        ? { allowed: true }
+        : { allowed: false, reason: 'User is not a participant of this conversation' };
+    }
+
+    case 'sos': {
+      if (!store.isSosAuthorized) {
+        return {
+          allowed: false,
+          reason: 'SOS room authorization store not configured',
+        };
+      }
+      const allowed = await store.isSosAuthorized(user, parsed.resourceId);
+      return allowed
+        ? { allowed: true }
+        : { allowed: false, reason: 'User is not authorized for requested SOS room' };
+    }
   }
 }

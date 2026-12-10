@@ -1,6 +1,14 @@
 import { prisma } from '../../config/database.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { type JourneyProviderType, JourneyStatus } from '../../generated/prisma/enums.js';
+import {
+  BookingStatus,
+  CancelledByRole,
+  type JourneyProviderType,
+  JourneyStatus,
+  PaymentStatus,
+  RefundStatus,
+  SeatReservationStatus,
+} from '../../generated/prisma/enums.js';
 import type { GeoJsonLineString } from '../../providers/maps/geojson.js';
 import type { RouteCalculationResult } from '../../providers/maps/maps.provider.js';
 import { ForbiddenError } from '../../shared/errors/app-error.js';
@@ -49,6 +57,7 @@ export interface JourneyOffersRepository {
       estimatedArrivalTime?: Date | null;
       publishedSeats?: number;
       availableSeats?: number;
+      status?: JourneyStatus;
       farePerSeatMinor?: number;
       maxDetourMeters?: number;
       maxDetourSeconds?: number;
@@ -75,7 +84,16 @@ export interface JourneyOffersRepository {
     reason?: string;
     requestId?: string;
     ipAddress?: string;
-  }): Promise<JourneyOfferView>;
+  }): Promise<
+    JourneyOfferView & {
+      cascadedBookings?: Array<{ bookingId: string; passengerUserId: string }>;
+      cascadedRefunds?: Array<{
+        refundId: string;
+        bookingId: string;
+        paymentTransactionId: string;
+      }>;
+    }
+  >;
 }
 
 function mapJourneyOffer(row: {
@@ -389,6 +407,7 @@ export const prismaJourneyOffersRepository: JourneyOffersRepository = {
             : {}),
           ...(data.publishedSeats !== undefined ? { publishedSeats: data.publishedSeats } : {}),
           ...(data.availableSeats !== undefined ? { availableSeats: data.availableSeats } : {}),
+          ...(data.status !== undefined ? { status: data.status } : {}),
           ...(data.farePerSeatMinor !== undefined
             ? { farePerSeatMinor: data.farePerSeatMinor }
             : {}),
@@ -495,15 +514,135 @@ export const prismaJourneyOffersRepository: JourneyOffersRepository = {
     });
   },
 
-  async cancelJourney(params): Promise<JourneyOfferView> {
+  async cancelJourney(params) {
     const { journeyId, actorUserId, agencyId, reason } = params;
     return prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const lockedRows = await tx.$queryRaw<Array<{ id: string; publishedSeats: number }>>`
+        SELECT "id", "publishedSeats" FROM "journey_offers" WHERE "id" = ${journeyId}::uuid FOR UPDATE
+      `;
+      const lockedPublishedSeats = lockedRows[0]?.publishedSeats ?? 0;
+
+      const activeBookings = await tx.booking.findMany({
+        where: {
+          journeyId,
+          status: {
+            in: [BookingStatus.PENDING, BookingStatus.ACCEPTED, BookingStatus.CONFIRMED],
+          },
+        },
+        include: {
+          payments: {
+            where: { status: PaymentStatus.CAPTURED },
+            orderBy: { capturedAt: 'desc' },
+            take: 1,
+          },
+          refunds: {
+            where: {
+              status: {
+                in: [RefundStatus.REQUESTED, RefundStatus.PROCESSING, RefundStatus.SUCCEEDED],
+              },
+            },
+            select: { id: true },
+          },
+        },
+      });
+
+      const cancelledByRole = agencyId ? CancelledByRole.AGENCY : CancelledByRole.DRIVER;
+      const cancelReason = reason ?? 'Journey cancelled by provider';
+      const cascadedBookings: Array<{ bookingId: string; passengerUserId: string }> = [];
+      const cascadedRefunds: Array<{
+        refundId: string;
+        bookingId: string;
+        paymentTransactionId: string;
+      }> = [];
+
+      for (const booking of activeBookings) {
+        await tx.booking.update({
+          where: { id: booking.id },
+          data: {
+            status: BookingStatus.CANCELLED,
+            cancelledAt: now,
+            cancelledByRole,
+            cancelledByUserId: actorUserId,
+            cancellationReason: cancelReason,
+          },
+        });
+
+        await tx.seatReservation.updateMany({
+          where: {
+            bookingId: booking.id,
+            status: { in: [SeatReservationStatus.HELD, SeatReservationStatus.CONFIRMED] },
+          },
+          data: {
+            status: SeatReservationStatus.RELEASED,
+            releasedAt: now,
+            releaseReason: `JOURNEY_CANCELLED: ${cancelReason}`,
+          },
+        });
+
+        await tx.bookingStatusHistory.create({
+          data: {
+            bookingId: booking.id,
+            fromStatus: booking.status,
+            toStatus: BookingStatus.CANCELLED,
+            actorUserId,
+            reason: `Parent journey cancelled: ${cancelReason}`,
+          },
+        });
+
+        const capturedPayment = booking.payments[0];
+        if (capturedPayment && booking.refunds.length === 0) {
+          const refund = await tx.refundTransaction.create({
+            data: {
+              bookingId: booking.id,
+              paymentTransactionId: capturedPayment.id,
+              requestedByUserId: actorUserId,
+              amountMinorUnits: capturedPayment.amountMinorUnits,
+              currency: capturedPayment.currency,
+              status: RefundStatus.REQUESTED,
+              reason: `PROVIDER_OR_SYSTEM_CANCELLATION_FULL_REFUND: ${cancelReason}`,
+              idempotencyKey: `journey-cancel-refund:${booking.id}`,
+            },
+            select: { id: true },
+          });
+          cascadedRefunds.push({
+            refundId: refund.id,
+            bookingId: booking.id,
+            paymentTransactionId: capturedPayment.id,
+          });
+        }
+
+        await recordAuditLog(
+          {
+            actorId: actorUserId,
+            agencyId,
+            action: 'booking.cancelled',
+            entityType: 'Booking',
+            entityId: booking.id,
+            metadata: {
+              reason: cancelReason,
+              cascadeFromJourneyId: journeyId,
+            },
+            requestId: params.requestId ?? null,
+            ipAddress: params.ipAddress ?? null,
+          },
+          tx,
+        );
+
+        cascadedBookings.push({
+          bookingId: booking.id,
+          passengerUserId: booking.passengerUserId,
+        });
+      }
+
       const updated = await tx.journeyOffer.update({
         where: { id: journeyId },
         data: {
           status: JourneyStatus.CANCELLED,
-          cancelledAt: new Date(),
+          cancelledAt: now,
           cancellationReason: reason ?? null,
+          reservedSeats: 0,
+          ...(lockedPublishedSeats > 0 ? { availableSeats: lockedPublishedSeats } : {}),
         },
       });
 
@@ -514,14 +653,21 @@ export const prismaJourneyOffersRepository: JourneyOffersRepository = {
           action: 'JOURNEY_CANCELLED',
           entityType: 'JourneyOffer',
           entityId: updated.id,
-          metadata: reason ? { reason } : {},
+          metadata: {
+            ...(reason ? { reason } : {}),
+            cascadedBookingsCount: cascadedBookings.length,
+          },
           requestId: params.requestId ?? null,
           ipAddress: params.ipAddress ?? null,
         },
         tx,
       );
 
-      return mapJourneyOffer(updated);
+      return {
+        ...mapJourneyOffer(updated),
+        cascadedBookings,
+        cascadedRefunds,
+      };
     });
   },
 };

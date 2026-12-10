@@ -1,5 +1,6 @@
 import { prisma } from '../../config/database.js';
 import { LedgerAccountType, SettlementStatus } from '../../generated/prisma/enums.js';
+import { enqueueSettlementProcessingJob } from '../../jobs/producers/phase4-jobs.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
 import { recordAuditLog } from '../../shared/utils/audit-log.js';
 import { ledgerService } from '../ledger/ledger.service.js';
@@ -111,12 +112,12 @@ export class SettlementsService {
 
     const idempotencyKey = `settlement:agency:${params.agencyId}:${start.toISOString()}:${end.toISOString()}:${params.input.currency}`;
 
-    return prisma.$transaction(async (tx) => {
+    const settlementRecord = await prisma.$transaction(async (tx) => {
       const existing = await tx.settlementRecord.findUnique({
         where: { idempotencyKey },
       });
       if (existing) {
-        return mapSettlement(existing);
+        return { record: mapSettlement(existing), created: false };
       }
 
       const account = await ledgerService.ensureAccount(
@@ -130,9 +131,27 @@ export class SettlementsService {
         tx,
       );
 
-      if (account.balanceMinorUnits <= 0n) {
+      const lockedAccounts = await tx.$queryRaw<Array<{ balanceMinorUnits: bigint }>>`
+        SELECT "balanceMinorUnits"
+        FROM "ledger_accounts"
+        WHERE "id" = ${account.id}::uuid
+        FOR UPDATE
+      `;
+      const lockedBalance = lockedAccounts[0]?.balanceMinorUnits ?? account.balanceMinorUnits;
+
+      const reservedAgg = await tx.settlementRecord.aggregate({
+        where: {
+          ledgerAccountId: account.id,
+          status: { in: [SettlementStatus.PENDING, SettlementStatus.PROCESSING] },
+        },
+        _sum: { netPayoutMinor: true },
+      });
+      const reservedPendingMinor = reservedAgg._sum.netPayoutMinor ?? 0n;
+      const settleableMinor = lockedBalance - reservedPendingMinor;
+
+      if (settleableMinor <= 0n) {
         throw new ConflictError(
-          'No positive payable balance available for settlement',
+          'No unencumbered positive payable balance available for settlement',
           'NO_SETTLEABLE_BALANCE',
         );
       }
@@ -143,9 +162,9 @@ export class SettlementsService {
           ledgerAccountId: account.id,
           periodStart: start,
           periodEnd: end,
-          grossAmountMinor: account.balanceMinorUnits,
+          grossAmountMinor: settleableMinor,
           commissionAmountMinor: 0n,
-          netPayoutMinor: account.balanceMinorUnits,
+          netPayoutMinor: settleableMinor,
           currency: params.input.currency,
           status: SettlementStatus.PENDING,
           idempotencyKey,
@@ -169,8 +188,17 @@ export class SettlementsService {
         tx,
       );
 
-      return mapSettlement(settlement);
+      return { record: mapSettlement(settlement), created: true };
     });
+
+    if (settlementRecord.created) {
+      await enqueueSettlementProcessingJob({
+        settlementId: settlementRecord.record.id,
+        agencyId: params.agencyId,
+      });
+    }
+
+    return settlementRecord.record;
   }
 }
 

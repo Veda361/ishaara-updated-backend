@@ -13,6 +13,7 @@ import {
 import {
   enqueueBookingNotificationJob,
   enqueuePaymentReconciliationJob,
+  enqueueRefundProcessingJob,
 } from '../../jobs/producers/phase4-jobs.js';
 import type { PaymentProvider } from '../../providers/payments/payment.provider.js';
 import { bookingRealtimePublisher } from '../../realtime/publishers/booking-events.publisher.js';
@@ -603,6 +604,11 @@ export class PaymentsService {
           seatsReserved: number;
           amountMinorUnits: number;
         } | null = null;
+        let postCommitLateRefund: {
+          refundId: string;
+          bookingId: string;
+          paymentTransactionId: string;
+        } | null = null;
 
         if (parsed.eventType === 'payment.captured') {
           if (!parsed.providerOrderId || !parsed.providerPaymentId) {
@@ -613,7 +619,19 @@ export class PaymentsService {
 
           const payment = await tx.paymentTransaction.findUnique({
             where: { providerOrderId: parsed.providerOrderId },
-            include: { booking: true },
+            include: {
+              booking: {
+                include: {
+                  seatReservation: true,
+                  journey: {
+                    select: {
+                      agencyId: true,
+                      driverProfile: { select: { userId: true } },
+                    },
+                  },
+                },
+              },
+            },
           });
 
           if (payment) {
@@ -628,25 +646,111 @@ export class PaymentsService {
             }
 
             if (payment.status !== PaymentStatus.CAPTURED) {
-              const captured = await this.capturePaymentInsideTx(tx, {
-                paymentId: payment.id,
-                providerPaymentId: parsed.providerPaymentId,
-                actorUserId: null,
-                reason: `Captured asynchronously via webhook (${parsed.eventId})`,
-                metadata: input.metadata,
-              });
+              const bookingCanConfirm =
+                payment.booking.status === BookingStatus.ACCEPTED &&
+                payment.booking.seatReservation?.status === 'HELD' &&
+                payment.booking.seatReservation.expiresAt.getTime() > Date.now();
 
-              if (!captured.alreadyCaptured) {
-                postCommitEmit = {
-                  paymentId: captured.payment.id,
-                  bookingId: captured.payment.bookingId,
-                  journeyId: payment.booking.journeyId,
-                  passengerId: payment.passengerUserId,
-                  driverId: captured.driverProfileId,
-                  agencyId: captured.agencyId,
-                  seatsReserved: captured.seatsRequested,
-                  amountMinorUnits: captured.payment.amountMinorUnits,
-                };
+              if (bookingCanConfirm) {
+                const captured = await this.capturePaymentInsideTx(tx, {
+                  paymentId: payment.id,
+                  providerPaymentId: parsed.providerPaymentId,
+                  actorUserId: null,
+                  reason: `Captured asynchronously via webhook (${parsed.eventId})`,
+                  metadata: input.metadata,
+                });
+
+                if (!captured.alreadyCaptured) {
+                  postCommitEmit = {
+                    paymentId: captured.payment.id,
+                    bookingId: captured.payment.bookingId,
+                    journeyId: payment.booking.journeyId,
+                    passengerId: payment.passengerUserId,
+                    driverId: captured.driverProfileId,
+                    agencyId: captured.agencyId,
+                    seatsReserved: captured.seatsRequested,
+                    amountMinorUnits: captured.payment.amountMinorUnits,
+                  };
+                }
+              } else {
+                const now = new Date();
+                await tx.paymentTransaction.update({
+                  where: { id: payment.id },
+                  data: {
+                    status: PaymentStatus.CAPTURED,
+                    providerPaymentId: parsed.providerPaymentId,
+                    capturedAt: now,
+                  },
+                });
+
+                const split = computePaymentSplit({
+                  totalAmountMinor: payment.booking.totalAmountMinor,
+                  subtotalMinor: payment.booking.subtotalMinor,
+                  platformFeeMinor: payment.booking.platformFeeMinor,
+                  isAgency: payment.booking.agencyId !== null,
+                  agencyCommissionBps: env.AGENCY_COMMISSION_BPS,
+                });
+
+                await ledgerService.recordPaymentCaptureJournal(
+                  {
+                    paymentId: payment.id,
+                    bookingId: payment.bookingId,
+                    currency: payment.currency,
+                    driverUserId: payment.booking.journey.driverProfile.userId,
+                    agencyId: payment.booking.agencyId,
+                    split,
+                  },
+                  tx,
+                );
+
+                const existingActiveRefund = await tx.refundTransaction.findFirst({
+                  where: {
+                    bookingId: payment.bookingId,
+                    status: {
+                      in: [RefundStatus.REQUESTED, RefundStatus.PROCESSING, RefundStatus.SUCCEEDED],
+                    },
+                  },
+                  select: { id: true },
+                });
+
+                if (!existingActiveRefund) {
+                  const refundRow = await tx.refundTransaction.create({
+                    data: {
+                      bookingId: payment.bookingId,
+                      paymentTransactionId: payment.id,
+                      requestedByUserId: null,
+                      amountMinorUnits: payment.amountMinorUnits,
+                      currency: payment.currency,
+                      status: RefundStatus.REQUESTED,
+                      reason: `LATE_WEBHOOK_CAPTURE_AUTO_REFUND (booking ${payment.booking.status})`,
+                      idempotencyKey: `late-capture-refund:${payment.id}`,
+                    },
+                    select: { id: true },
+                  });
+                  postCommitLateRefund = {
+                    refundId: refundRow.id,
+                    bookingId: payment.bookingId,
+                    paymentTransactionId: payment.id,
+                  };
+                }
+
+                await recordAuditLog(
+                  {
+                    actorId: null,
+                    agencyId: payment.booking.agencyId,
+                    action: 'payment.late_capture_auto_refund',
+                    entityType: 'PaymentTransaction',
+                    entityId: payment.id,
+                    metadata: {
+                      bookingId: payment.bookingId,
+                      bookingStatus: payment.booking.status,
+                      providerEventId: parsed.eventId,
+                    },
+                    ipAddress: input.metadata?.ipAddress ?? null,
+                    requestId: input.metadata?.requestId ?? null,
+                  },
+                  tx,
+                );
               }
             }
           }
@@ -692,8 +796,17 @@ export class PaymentsService {
         return {
           status: PaymentWebhookStatus.PROCESSED,
           postCommitEmit,
+          postCommitLateRefund,
         };
       });
+
+      if (txResult.postCommitLateRefund) {
+        await enqueueRefundProcessingJob({
+          refundId: txResult.postCommitLateRefund.refundId,
+          bookingId: txResult.postCommitLateRefund.bookingId,
+          paymentTransactionId: txResult.postCommitLateRefund.paymentTransactionId,
+        });
+      }
 
       if (txResult.postCommitEmit) {
         bookingRealtimePublisher.emitBookingConfirmed({
