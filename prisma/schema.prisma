@@ -167,6 +167,75 @@ enum JourneyProviderType {
   AGENCY
 }
 
+enum BookingStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+  COMPLETED
+}
+
+enum SeatReservationStatus {
+  HELD
+  CONFIRMED
+  RELEASED
+  EXPIRED
+}
+
+enum CancelledByRole {
+  PASSENGER
+  DRIVER
+  AGENCY
+  SYSTEM
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum PaymentWebhookStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+}
+
+enum RefundStatus {
+  REQUESTED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  REJECTED
+}
+
+enum LedgerAccountType {
+  PLATFORM_CLEARING
+  PLATFORM_REVENUE
+  DRIVER_PAYABLE
+  AGENCY_PAYABLE
+  REFUND_RESERVE
+}
+
+enum LedgerEntryDirection {
+  DEBIT
+  CREDIT
+}
+
+enum SettlementStatus {
+  PENDING
+  PROCESSING
+  SETTLED
+  FAILED
+}
+
 model User {
   id                  String        @id @default(uuid()) @db.Uuid
   name                String
@@ -197,6 +266,12 @@ model User {
   reviewedVerificationCases VerificationCase[]          @relation("VerificationReviewer")
   reviewHistoryActions      VerificationReviewHistory[] @relation("ReviewHistoryActor")
   vehicleAssignmentsMade    VehicleAssignment[]         @relation("VehicleAssigner")
+  passengerBookings         Booking[]                   @relation("PassengerBookings")
+  seatReservations          SeatReservation[]
+  bookingStatusChanges      BookingStatusHistory[]      @relation("BookingStatusActor")
+  paymentTransactions       PaymentTransaction[]
+  requestedRefunds          RefundTransaction[]         @relation("RefundRequester")
+  ledgerAccounts            LedgerAccount[]
 
   @@index([phoneNumber])
   @@index([globalRole])
@@ -290,6 +365,7 @@ model DriverProfile {
   ownedVehicles      Vehicle[]           @relation("DriverVehicles")
   vehicleAssignments VehicleAssignment[]
   journeyOffers      JourneyOffer[]
+  settlements        SettlementRecord[]
 
   @@index([verificationStatus])
   @@index([workflowStatus])
@@ -328,6 +404,9 @@ model Agency {
   documents          DocumentRecord[]
   vehicleAssignments VehicleAssignment[]
   journeyOffers      JourneyOffer[]
+  bookings           Booking[]
+  ledgerAccounts     LedgerAccount[]
+  settlements        SettlementRecord[]
 
   @@index([slug])
   @@index([ownerId])
@@ -637,6 +716,9 @@ model JourneyOffer {
   createdAt                DateTime                                @default(now())
   updatedAt                DateTime                                @updatedAt
 
+  bookings         Booking[]
+  seatReservations SeatReservation[]
+
   @@index([status])
   @@index([departureTime])
   @@index([driverProfileId])
@@ -644,4 +726,234 @@ model JourneyOffer {
   @@index([vehicleId])
   @@index([status, departureTime, availableSeats])
   @@map("journey_offers")
+}
+
+model Booking {
+  id                 String           @id @default(uuid()) @db.Uuid
+  journeyId          String           @db.Uuid
+  journey            JourneyOffer     @relation(fields: [journeyId], references: [id], onDelete: Restrict)
+  passengerUserId    String           @db.Uuid
+  passenger          User             @relation("PassengerBookings", fields: [passengerUserId], references: [id], onDelete: Restrict)
+  agencyId           String?          @db.Uuid
+  agency             Agency?          @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  seatsRequested     Int
+  farePerSeatMinor   Int
+  subtotalMinor      Int
+  platformFeeMinor   Int
+  totalAmountMinor   Int
+  currency           String           @default("INR")
+  pickupLabel        String
+  pickupLatitude     Float
+  pickupLongitude    Float
+  dropoffLabel       String
+  dropoffLatitude    Float
+  dropoffLongitude   Float
+  status             BookingStatus    @default(PENDING)
+  idempotencyKey     String           @unique
+  acceptedAt         DateTime?
+  confirmedAt        DateTime?
+  rejectedAt         DateTime?
+  rejectionReason    String?
+  cancelledAt        DateTime?
+  cancelledByRole    CancelledByRole?
+  cancelledByUserId  String?          @db.Uuid
+  cancellationReason String?
+  expiresAt          DateTime
+  completedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  seatReservation SeatReservation?
+  statusHistory   BookingStatusHistory[]
+  payments        PaymentTransaction[]
+  refunds         RefundTransaction[]
+
+  @@index([journeyId, status])
+  @@index([passengerUserId, createdAt])
+  @@index([agencyId, status])
+  @@index([status, expiresAt])
+  @@map("bookings")
+}
+
+model SeatReservation {
+  id              String                @id @default(uuid()) @db.Uuid
+  journeyId       String                @db.Uuid
+  journey         JourneyOffer          @relation(fields: [journeyId], references: [id], onDelete: Restrict)
+  bookingId       String                @unique @db.Uuid
+  booking         Booking               @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  passengerUserId String                @db.Uuid
+  passenger       User                  @relation(fields: [passengerUserId], references: [id], onDelete: Restrict)
+  seatsCount      Int
+  status          SeatReservationStatus @default(HELD)
+  expiresAt       DateTime
+  confirmedAt     DateTime?
+  releasedAt      DateTime?
+  releaseReason   String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([journeyId, status])
+  @@index([status, expiresAt])
+  @@map("seat_reservations")
+}
+
+model BookingStatusHistory {
+  id          String         @id @default(uuid()) @db.Uuid
+  bookingId   String         @db.Uuid
+  booking     Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  fromStatus  BookingStatus?
+  toStatus    BookingStatus
+  actorUserId String?        @db.Uuid
+  actor       User?          @relation("BookingStatusActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  reason      String?
+  createdAt   DateTime       @default(now())
+
+  @@index([bookingId, createdAt])
+  @@map("booking_status_history")
+}
+
+model PaymentTransaction {
+  id                String        @id @default(uuid()) @db.Uuid
+  bookingId         String        @db.Uuid
+  booking           Booking       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  passengerUserId   String        @db.Uuid
+  passenger         User          @relation(fields: [passengerUserId], references: [id], onDelete: Restrict)
+  providerName      String
+  providerOrderId   String        @unique
+  providerPaymentId String?       @unique
+  amountMinorUnits  Int
+  currency          String        @default("INR")
+  status            PaymentStatus @default(CREATED)
+  isMock            Boolean       @default(false)
+  idempotencyKey    String        @unique
+  metadata          Json?
+  capturedAt        DateTime?
+  failedAt          DateTime?
+  failureReason     String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  refunds RefundTransaction[]
+
+  @@index([bookingId, status])
+  @@index([passengerUserId, createdAt])
+  @@map("payment_transactions")
+}
+
+model PaymentWebhookEvent {
+  id              String               @id @default(uuid()) @db.Uuid
+  providerName    String
+  providerEventId String               @unique
+  eventType       String
+  signatureValid  Boolean
+  payload         Json
+  status          PaymentWebhookStatus @default(RECEIVED)
+  processedAt     DateTime?
+  errorMessage    String?
+  createdAt       DateTime             @default(now())
+
+  @@index([providerName, eventType])
+  @@map("payment_webhook_events")
+}
+
+model RefundTransaction {
+  id                   String             @id @default(uuid()) @db.Uuid
+  bookingId            String             @db.Uuid
+  booking              Booking            @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  paymentTransactionId String             @db.Uuid
+  paymentTransaction   PaymentTransaction @relation(fields: [paymentTransactionId], references: [id], onDelete: Restrict)
+  requestedByUserId    String?            @db.Uuid
+  requestedBy          User?              @relation("RefundRequester", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+  providerRefundId     String?            @unique
+  amountMinorUnits     Int
+  currency             String             @default("INR")
+  status               RefundStatus       @default(REQUESTED)
+  reason               String
+  idempotencyKey       String             @unique
+  processedAt          DateTime?
+  failureReason        String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  @@index([bookingId, status])
+  @@index([status, createdAt])
+  @@map("refund_transactions")
+}
+
+model LedgerAccount {
+  id                String            @id @default(uuid()) @db.Uuid
+  code              String            @unique
+  name              String
+  accountType       LedgerAccountType
+  ownerUserId       String?           @db.Uuid
+  ownerUser         User?             @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  agencyId          String?           @db.Uuid
+  agency            Agency?           @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  currency          String            @default("INR")
+  balanceMinorUnits BigInt            @default(0)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  entries     LedgerEntry[]
+  settlements SettlementRecord[]
+
+  @@index([accountType])
+  @@index([ownerUserId])
+  @@index([agencyId])
+  @@map("ledger_accounts")
+}
+
+model LedgerJournalEntry {
+  id             String   @id @default(uuid()) @db.Uuid
+  referenceType  String
+  referenceId    String
+  idempotencyKey String   @unique
+  description    String
+  currency       String   @default("INR")
+  createdAt      DateTime @default(now())
+
+  entries LedgerEntry[]
+
+  @@index([referenceType, referenceId])
+  @@map("ledger_journal_entries")
+}
+
+model LedgerEntry {
+  id               String               @id @default(uuid()) @db.Uuid
+  journalEntryId   String               @db.Uuid
+  journalEntry     LedgerJournalEntry   @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  accountId        String               @db.Uuid
+  account          LedgerAccount        @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  direction        LedgerEntryDirection
+  amountMinorUnits BigInt
+  createdAt        DateTime             @default(now())
+
+  @@index([journalEntryId])
+  @@index([accountId, createdAt])
+  @@map("ledger_entries")
+}
+
+model SettlementRecord {
+  id                    String           @id @default(uuid()) @db.Uuid
+  agencyId              String?          @db.Uuid
+  agency                Agency?          @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  driverProfileId       String?          @db.Uuid
+  driverProfile         DriverProfile?   @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  ledgerAccountId       String           @db.Uuid
+  ledgerAccount         LedgerAccount    @relation(fields: [ledgerAccountId], references: [id], onDelete: Restrict)
+  periodStart           DateTime
+  periodEnd             DateTime
+  grossAmountMinor      BigInt
+  commissionAmountMinor BigInt
+  netPayoutMinor        BigInt
+  currency              String           @default("INR")
+  status                SettlementStatus @default(PENDING)
+  idempotencyKey        String           @unique
+  settledAt             DateTime?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  @@index([agencyId, status])
+  @@index([driverProfileId, status])
+  @@map("settlement_records")
 }

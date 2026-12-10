@@ -24,7 +24,14 @@ export async function registerFoundationSchedulers(registry: QueueRegistry): Pro
     { name: 'sweep-expired-journeys', data: {} },
   );
 
+  const bookingExpiryQueue = registry.getQueue(QUEUE_NAMES.BOOKING_EXPIRATION);
+  await bookingExpiryQueue.upsertJobScheduler(
+    'booking-expiration-sweep',
+    { every: 60 * 1000 },
+    { name: 'sweep-expired-bookings', data: {} },
+  );
+
   logger.info(
-    'BullMQ schedulers registered (invitation-expiry, document-cleanup, journey-expiration)',
+    'BullMQ schedulers registered (invitation-expiry, document-cleanup, journey-expiration, booking-expiration)',
   );
 }

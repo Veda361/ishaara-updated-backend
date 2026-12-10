@@ -16,6 +16,17 @@ import {
 } from '../../modules/agency-members/agency-members.schema.js';
 import { createInvitationSchema } from '../../modules/driver-invitations/driver-invitations.schema.js';
 import {
+  cancelBookingSchema,
+  createBookingSchema,
+  rejectBookingSchema,
+} from '../../modules/bookings/bookings.schema.js';
+import {
+  createPaymentOrderSchema,
+  requestRefundSchema,
+  verifyPaymentSchema,
+} from '../../modules/payments/payments.schema.js';
+import { prepareAgencySettlementSchema } from '../../modules/settlements/settlements.schema.js';
+import {
   onboardDriverSchema,
   submitDriverDocumentSchema,
   updateDriverProfileSchema,
@@ -654,13 +665,174 @@ openApiRegistry.registerPath({
   responses: defaultResponses,
 });
 
+// Phase 4 — Bookings, Payments & Financial Ledger
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/bookings',
+  tags: ['Bookings'],
+  summary: 'Request a booking with atomic PostgreSQL seat reservation hold',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: createBookingSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/bookings/me',
+  tags: ['Bookings'],
+  summary: 'List passenger booking history',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/bookings/driver/requests',
+  tags: ['Bookings'],
+  summary: 'List booking requests for the authenticated driver journeys',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/bookings/agencies/{agencyId}',
+  tags: ['Bookings'],
+  summary: 'List agency-scoped bookings for agency owners and managers',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/bookings/{bookingId}',
+  tags: ['Bookings'],
+  summary: 'Get booking details with seat reservation and status history',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/bookings/{bookingId}/accept',
+  tags: ['Bookings'],
+  summary: 'Accept a PENDING booking request (driver or authorized agency admin)',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/bookings/{bookingId}/reject',
+  tags: ['Bookings'],
+  summary: 'Reject a PENDING booking request and release held seats',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: rejectBookingSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/bookings/{bookingId}/cancel',
+  tags: ['Bookings'],
+  summary: 'Cancel booking, release seats, evaluate refund policy, and queue refund',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: cancelBookingSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/bookings/{bookingId}/complete',
+  tags: ['Bookings'],
+  summary: 'Mark a confirmed booking as completed',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/payments/orders',
+  tags: ['Payments'],
+  summary: 'Create a payment order for an ACCEPTED booking',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: createPaymentOrderSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/payments/verify',
+  tags: ['Payments'],
+  summary:
+    'Verify payment signature server-side, confirm booking, and record balanced ledger entries',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: verifyPaymentSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/payments/webhooks/{provider}',
+  tags: ['Payments'],
+  summary: 'Ingest HMAC-signed payment gateway webhook idempotently',
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/payments/refunds',
+  tags: ['Payments'],
+  summary: 'Request policy-computed refund for a cancelled paid booking',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: requestRefundSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/payments/{paymentId}',
+  tags: ['Payments'],
+  summary: 'Retrieve authorized payment and refund details',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/settlements/me',
+  tags: ['Settlements'],
+  summary: 'Retrieve driver ledger account balance and settlement history',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/settlements/agencies/{agencyId}',
+  tags: ['Settlements'],
+  summary: 'Retrieve agency ledger balance and settlement history',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/settlements/agencies/{agencyId}/prepare',
+  tags: ['Settlements'],
+  summary: 'Prepare an agency settlement record inside the agency ledger account',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: prepareAgencySettlementSchema } } } },
+  responses: defaultResponses,
+});
+
 export function buildOpenApiDocument(serverUrl: string) {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({
     openapi: '3.1.0',
     info: {
       title: 'ISHAARA Backend API',
-      version: '0.2.0',
+      version: '0.4.0',
       description:
         'Centralized Modular Monolith API for ISHAARA Passenger App, Driver App, and Agency Owner Dashboard.',
     },

@@ -94,11 +94,14 @@ export const envSchema = z
     MAPS_API_KEY: optionalNonEmpty,
     MAPS_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(5_000),
 
-    // Payments
-    PAYMENT_PROVIDER: z.enum(['disabled', 'razorpay', 'stripe']).default('disabled'),
+    // Payments & Financial Configuration
+    PAYMENT_PROVIDER: z.enum(['disabled', 'mock-dev', 'razorpay', 'stripe']).default('disabled'),
     PAYMENT_PUBLIC_KEY: optionalNonEmpty,
     PAYMENT_SECRET_KEY: optionalNonEmpty,
     PAYMENT_WEBHOOK_SECRET: optionalNonEmpty,
+    SEAT_RESERVATION_TTL_MINUTES: z.coerce.number().int().min(1).max(120).default(15),
+    PLATFORM_COMMISSION_BPS: z.coerce.number().int().min(0).max(5000).default(1000),
+    AGENCY_COMMISSION_BPS: z.coerce.number().int().min(0).max(5000).default(1500),
 
     // Document Verification
     DOCUMENT_VERIFICATION_PROVIDER: z.enum(['disabled', 'digilocker']).default('disabled'),
@@ -223,7 +226,15 @@ export const envSchema = z
       });
     }
 
-    if (data.PAYMENT_PROVIDER !== 'disabled') {
+    if (data.NODE_ENV === 'production' && data.PAYMENT_PROVIDER === 'mock-dev') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_PROVIDER'],
+        message: 'mock-dev PAYMENT_PROVIDER is strictly forbidden in production',
+      });
+    }
+
+    if (data.PAYMENT_PROVIDER === 'razorpay' || data.PAYMENT_PROVIDER === 'stripe') {
       if (!data.PAYMENT_SECRET_KEY || !data.PAYMENT_WEBHOOK_SECRET) {
         ctx.addIssue({
           code: 'custom',

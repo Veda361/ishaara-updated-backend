@@ -18,6 +18,10 @@ import {
   DisabledPaymentProvider,
   type PaymentProvider,
 } from '../providers/payments/payment.provider.js';
+import {
+  MockPaymentProvider,
+  RazorpayPaymentProvider,
+} from '../providers/payments/payment-providers.js';
 import { createSmsProvider, type SmsProvider } from '../providers/sms/sms.provider.js';
 import { createStorageProvider } from './storage.js';
 import type { StorageProvider } from '../providers/storage/storage.provider.js';
@@ -61,11 +65,39 @@ export function createMapsProvider(): MapsProvider {
   }
 }
 
+export function createPaymentProvider(): PaymentProvider {
+  switch (env.PAYMENT_PROVIDER) {
+    case 'mock-dev':
+      return new MockPaymentProvider(
+        env.NODE_ENV,
+        env.PAYMENT_WEBHOOK_SECRET ?? env.BETTER_AUTH_SECRET,
+      );
+    case 'razorpay':
+      if (!env.PAYMENT_PUBLIC_KEY || !env.PAYMENT_SECRET_KEY || !env.PAYMENT_WEBHOOK_SECRET) {
+        throw new Error(
+          'PAYMENT_PUBLIC_KEY, PAYMENT_SECRET_KEY, and PAYMENT_WEBHOOK_SECRET are required for Razorpay',
+        );
+      }
+      return new RazorpayPaymentProvider(
+        env.PAYMENT_PUBLIC_KEY,
+        env.PAYMENT_SECRET_KEY,
+        env.PAYMENT_WEBHOOK_SECRET,
+      );
+    case 'stripe':
+      throw new Error(
+        'Stripe adapter is reserved; configure razorpay or mock-dev in non-production',
+      );
+    case 'disabled':
+    default:
+      return new DisabledPaymentProvider();
+  }
+}
+
 export function createProviderRegistry(): ProviderRegistry {
   return {
     sms: createSmsProvider(),
     email: createEmailProvider(),
-    payments: new DisabledPaymentProvider(),
+    payments: createPaymentProvider(),
     maps: createMapsProvider(),
     documentVerification: new DisabledDocumentVerificationProvider(),
     storage: createStorageProvider(),

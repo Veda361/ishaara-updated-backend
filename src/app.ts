@@ -16,6 +16,7 @@ import { createApiRateLimiter, createOtpRateLimiter } from './middleware/rate-li
 import { httpLoggerMiddleware, requestContextMiddleware } from './middleware/request-context.js';
 import { createAgenciesRouter } from './modules/agencies/agencies.routes.js';
 import { createAgencyMembersRouter } from './modules/agency-members/agency-members.routes.js';
+import { createBookingsRouter } from './modules/bookings/bookings.routes.js';
 import {
   createAgencyInvitationsRouter,
   createPublicInvitationsRouter,
@@ -24,6 +25,8 @@ import { createDriversRouter } from './modules/drivers/drivers.routes.js';
 import { createJourneyDiscoveryRouter } from './modules/journey-discovery/journey-discovery.routes.js';
 import { createJourneyOffersRouter } from './modules/journey-offers/journey-offers.routes.js';
 import { createPassengersRouter } from './modules/passengers/passengers.routes.js';
+import { createPaymentsRouter } from './modules/payments/payments.routes.js';
+import { createSettlementsRouter } from './modules/settlements/settlements.routes.js';
 import { createUsersRouter } from './modules/users/users.routes.js';
 import { createVehiclesRouter } from './modules/vehicles/vehicles.routes.js';
 import {
@@ -92,9 +95,16 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
     app.all(`${env.API_PREFIX}/auth/*splat`, betterAuthNodeHandler);
   }
 
-  // Response compression & bounded body parsing
+  // Response compression & bounded body parsing (preserve rawBody for payment webhook HMAC checks)
   app.use(compression());
-  app.use(express.json({ limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        (req as Request).rawBody = buf;
+      },
+    }),
+  );
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   // Liveness endpoint
@@ -179,11 +189,11 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
         environment: env.NODE_ENV,
         providers: providerStatusSummary,
       },
-      'ISHAARA API Phase 2 active',
+      'ISHAARA API Phase 4 active',
     );
   });
 
-  // Phase 2 Domain Routers
+  // Domain Routers
   const authMiddleware = createRequireAuth(deps.sessionResolver);
 
   apiRouter.use('/users', createUsersRouter({ authMiddleware }));
@@ -198,6 +208,9 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
   apiRouter.use('/vehicles', createVehiclesRouter({ authMiddleware }));
   apiRouter.use('/journeys', createJourneyDiscoveryRouter());
   apiRouter.use('/journeys', createJourneyOffersRouter({ authMiddleware }));
+  apiRouter.use('/bookings', createBookingsRouter({ authMiddleware }));
+  apiRouter.use('/payments', createPaymentsRouter({ authMiddleware }));
+  apiRouter.use('/settlements', createSettlementsRouter({ authMiddleware }));
 
   app.use(env.API_PREFIX, apiRouter);
 

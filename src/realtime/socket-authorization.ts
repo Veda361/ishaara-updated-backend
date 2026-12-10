@@ -1,5 +1,6 @@
 import type { AuthenticatedUser } from '../auth/session.service.js';
 import { prisma } from '../config/database.js';
+import { AgencyRole } from '../generated/prisma/enums.js';
 import { parseRoomName } from './rooms/room-names.js';
 
 export interface RoomAuthorizationResult {
@@ -10,6 +11,7 @@ export interface RoomAuthorizationResult {
 export interface RoomAuthorizationStore {
   isDriverOwner(userId: string, driverProfileId: string): Promise<boolean>;
   isAgencyMember(userId: string, agencyId: string): Promise<boolean>;
+  isBookingParticipant?(userId: string, bookingId: string): Promise<boolean>;
 }
 
 const defaultRoomAuthorizationStore: RoomAuthorizationStore = {
@@ -27,6 +29,40 @@ const defaultRoomAuthorizationStore: RoomAuthorizationStore = {
       select: { id: true },
     });
     return membership !== null;
+  },
+
+  async isBookingParticipant(userId: string, bookingId: string): Promise<boolean> {
+    const booking = await prisma.booking.findUnique({
+      where: { id: bookingId },
+      select: {
+        passengerUserId: true,
+        agencyId: true,
+        journey: {
+          select: {
+            driverProfile: { select: { userId: true } },
+          },
+        },
+      },
+    });
+    if (!booking) {
+      return false;
+    }
+    if (booking.passengerUserId === userId || booking.journey.driverProfile.userId === userId) {
+      return true;
+    }
+    if (!booking.agencyId) {
+      return false;
+    }
+    const adminMembership = await prisma.agencyMembership.findFirst({
+      where: {
+        agencyId: booking.agencyId,
+        userId,
+        isActive: true,
+        role: { in: [AgencyRole.AGENCY_OWNER, AgencyRole.AGENCY_MANAGER] },
+      },
+      select: { id: true },
+    });
+    return adminMembership !== null;
   },
 };
 
@@ -64,8 +100,20 @@ export async function authorizeRoomJoin(
         : { allowed: false, reason: 'User is not an active member of requested agency' };
     }
 
+    case 'booking': {
+      if (!store.isBookingParticipant) {
+        return {
+          allowed: false,
+          reason: 'Booking room authorization store not configured',
+        };
+      }
+      const allowed = await store.isBookingParticipant(user.id, parsed.resourceId);
+      return allowed
+        ? { allowed: true }
+        : { allowed: false, reason: 'User is not authorized for requested booking room' };
+    }
+
     case 'journey':
-    case 'booking':
     case 'sos':
       return {
         allowed: false,
