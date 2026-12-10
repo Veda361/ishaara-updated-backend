@@ -1,9 +1,10 @@
 import { Router, type RequestHandler } from 'express';
 import { requireAuth } from '../../middleware/authentication.js';
-import { requirePlatformReviewer } from '../../middleware/platform-reviewer.js';
+import { requirePlatformPermissionWithError } from '../../middleware/platform-permission.js';
 import { validateRequest } from '../../middleware/validation.js';
 import { sosController } from './sos.controller.js';
 import {
+  assignSosSchema,
   createSosSchema,
   resolveSosSchema,
   sosActionNotesSchema,
@@ -18,7 +19,13 @@ export interface SosRouterDeps {
 export function createSosRouter(deps: SosRouterDeps = {}): Router {
   const router = Router();
   const authenticate = deps.authMiddleware ?? requireAuth;
-  const reviewerOnly = deps.reviewerMiddleware ?? requirePlatformReviewer;
+  const staffSosManage =
+    deps.reviewerMiddleware ??
+    requirePlatformPermissionWithError(
+      'REVIEWER_REQUIRED',
+      'Platform safety or reviewer authorization is required for this action',
+      'platform:sos:manage',
+    );
 
   router.use(authenticate);
 
@@ -40,14 +47,20 @@ export function createSosRouter(deps: SosRouterDeps = {}): Router {
     sosController.escalate,
   );
   router.post(
+    '/:incidentId/assign',
+    staffSosManage,
+    validateRequest({ params: sosIncidentIdParamSchema, body: assignSosSchema }),
+    sosController.assign,
+  );
+  router.post(
     '/:incidentId/resolve',
-    reviewerOnly,
+    staffSosManage,
     validateRequest({ params: sosIncidentIdParamSchema, body: resolveSosSchema }),
     sosController.resolve,
   );
   router.post(
     '/:incidentId/close',
-    reviewerOnly,
+    staffSosManage,
     validateRequest({ params: sosIncidentIdParamSchema, body: sosActionNotesSchema }),
     sosController.close,
   );

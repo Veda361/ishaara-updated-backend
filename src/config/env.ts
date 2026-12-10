@@ -50,6 +50,9 @@ export const envSchema = z
     SMS_PROVIDER: z.enum(['disabled', 'console-dev', 'twilio', 'msg91']).default('disabled'),
     SMS_API_KEY: optionalNonEmpty,
     SMS_SENDER_ID: z.string().trim().min(1).default('ISHAARA'),
+    SMS_TWILIO_ACCOUNT_SID: optionalNonEmpty,
+    SMS_TWILIO_AUTH_TOKEN: optionalNonEmpty,
+    SMS_TWILIO_FROM: optionalNonEmpty,
     OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(600).default(60),
 
     // Email
@@ -70,6 +73,24 @@ export const envSchema = z
         .optional(),
     ),
     EMAIL_API_KEY: optionalNonEmpty,
+
+    // Push Notifications (Phase 6)
+    PUSH_PROVIDER: z.enum(['disabled', 'fcm', 'apns', 'hybrid']).default('disabled'),
+    FCM_PROJECT_ID: optionalNonEmpty,
+    FCM_CLIENT_EMAIL: optionalNonEmpty,
+    FCM_PRIVATE_KEY: optionalNonEmpty,
+    APNS_KEY_ID: optionalNonEmpty,
+    APNS_TEAM_ID: optionalNonEmpty,
+    APNS_BUNDLE_ID: optionalNonEmpty,
+    APNS_PRIVATE_KEY: optionalNonEmpty,
+    APNS_USE_SANDBOX: z
+      .preprocess((val) => {
+        if (typeof val === 'string') {
+          return val.trim().toLowerCase() === 'true';
+        }
+        return val;
+      }, z.boolean())
+      .default(true),
 
     // Storage (S3-compatible / Supabase S3)
     STORAGE_PROVIDER: z.enum(['disabled', 's3', 'minio', 'supabase']).default('disabled'),
@@ -114,6 +135,12 @@ export const envSchema = z
     TRACKING_HISTORY_RETENTION_DAYS: z.coerce.number().int().min(1).max(90).default(7),
     TRACKING_PERSIST_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(300).default(15),
     SOS_ESCALATION_DELAY_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+
+    // Security, Observability & Worker Separation (Phase 6)
+    PROCESS_ROLE: z.enum(['all', 'api', 'worker']).default('all'),
+    WORKER_HEARTBEAT_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(300).default(30),
+    AUDIT_LOG_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(365),
+    SECURITY_ALERT_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(180),
 
     // Logging
     LOG_LEVEL: z
@@ -171,12 +198,46 @@ export const envSchema = z
       });
     }
 
-    if ((data.SMS_PROVIDER === 'twilio' || data.SMS_PROVIDER === 'msg91') && !data.SMS_API_KEY) {
+    if (data.SMS_PROVIDER === 'msg91' && !data.SMS_API_KEY) {
       ctx.addIssue({
         code: 'custom',
         path: ['SMS_API_KEY'],
-        message: `SMS_API_KEY is required when SMS_PROVIDER is ${data.SMS_PROVIDER}`,
+        message: 'SMS_API_KEY is required when SMS_PROVIDER is msg91',
       });
+    }
+
+    if (data.SMS_PROVIDER === 'twilio') {
+      if (!data.SMS_TWILIO_ACCOUNT_SID) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SMS_TWILIO_ACCOUNT_SID'],
+          message: 'SMS_TWILIO_ACCOUNT_SID is required when SMS_PROVIDER is twilio',
+        });
+      }
+      if (!data.SMS_TWILIO_AUTH_TOKEN && !data.SMS_API_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SMS_API_KEY'],
+          message: 'SMS_API_KEY or SMS_TWILIO_AUTH_TOKEN is required when SMS_PROVIDER is twilio',
+        });
+      }
+    }
+
+    if (data.SMS_PROVIDER === 'twilio') {
+      if (!data.SMS_TWILIO_ACCOUNT_SID) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SMS_TWILIO_ACCOUNT_SID'],
+          message: 'SMS_TWILIO_ACCOUNT_SID is required when SMS_PROVIDER is twilio',
+        });
+      }
+      if (!data.SMS_TWILIO_AUTH_TOKEN && !data.SMS_API_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SMS_API_KEY'],
+          message: 'SMS_API_KEY or SMS_TWILIO_AUTH_TOKEN is required when SMS_PROVIDER is twilio',
+        });
+      }
     }
 
     if (data.EMAIL_PROVIDER !== 'disabled' && !data.EMAIL_API_KEY) {
@@ -185,6 +246,41 @@ export const envSchema = z
         path: ['EMAIL_API_KEY'],
         message: `EMAIL_API_KEY is required when EMAIL_PROVIDER is ${data.EMAIL_PROVIDER}`,
       });
+    }
+
+    if (data.EMAIL_PROVIDER === 'resend' && !data.EMAIL_FROM) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_FROM'],
+        message: 'EMAIL_FROM is required when EMAIL_PROVIDER is resend',
+      });
+    }
+
+    if (data.PUSH_PROVIDER === 'fcm' || data.PUSH_PROVIDER === 'hybrid') {
+      if (!data.FCM_PROJECT_ID || !data.FCM_CLIENT_EMAIL || !data.FCM_PRIVATE_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FCM_PROJECT_ID'],
+          message:
+            'FCM_PROJECT_ID, FCM_CLIENT_EMAIL, and FCM_PRIVATE_KEY are required when FCM push is enabled',
+        });
+      }
+    }
+
+    if (data.PUSH_PROVIDER === 'apns' || data.PUSH_PROVIDER === 'hybrid') {
+      if (
+        !data.APNS_KEY_ID ||
+        !data.APNS_TEAM_ID ||
+        !data.APNS_BUNDLE_ID ||
+        !data.APNS_PRIVATE_KEY
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['APNS_KEY_ID'],
+          message:
+            'APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID, and APNS_PRIVATE_KEY are required when APNs push is enabled',
+        });
+      }
     }
 
     if (data.STORAGE_PROVIDER !== 'disabled') {

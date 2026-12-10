@@ -1,16 +1,31 @@
+import { createHash } from 'node:crypto';
 import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
-import { createEmailProvider } from '../../config/providers.js';
+import { createEmailProvider, createNotificationProvider } from '../../config/providers.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import { NotificationChannel, NotificationDeliveryStatus } from '../../generated/prisma/enums.js';
+import {
+  DevicePlatform,
+  NotificationChannel,
+  NotificationDeliveryStatus,
+} from '../../generated/prisma/enums.js';
 import type { UserNotificationDispatchPayload } from '../../jobs/producers/phase5-jobs.js';
 import { createSmsProvider } from '../../providers/sms/sms.provider.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
+import { recordAuditLog } from '../../shared/utils/audit-log.js';
 import type {
   ListNotificationsQuery,
+  RegisterDeviceTokenBody,
   UpdateNotificationPreferencesBody,
 } from './notifications.schema.js';
+
+function hashDeviceToken(rawToken: string): string {
+  return createHash('sha256').update(rawToken).digest('hex');
+}
+
+function maskDeviceToken(rawToken: string): string {
+  return `***${rawToken.slice(-4)}`;
+}
 
 export class NotificationsService {
   async getPreferences(userId: string) {
@@ -234,6 +249,221 @@ export class NotificationsService {
         })
         .catch(() => undefined);
     }
+
+    if (isSafetyCritical || prefs.pushEnabled) {
+      const tokens = await prisma.pushDeviceToken.findMany({
+        where: { userId: user.id, isActive: true },
+        take: 10,
+      });
+
+      if (tokens.length > 0) {
+        const pushProvider = createNotificationProvider();
+        for (const token of tokens) {
+          const pushKey = `${payload.idempotencyKey}:push:${token.id}`;
+          let pushStatus: NotificationDeliveryStatus = NotificationDeliveryStatus.SKIPPED_DISABLED;
+          let pushProviderName = pushProvider.name;
+          let failureReason: string | undefined;
+
+          if (env.PUSH_PROVIDER !== 'disabled') {
+            try {
+              const res = await pushProvider.sendPush({
+                userId: user.id,
+                deviceToken: token.deviceToken,
+                platform: token.platform,
+                title: payload.title,
+                body: payload.body,
+              });
+              pushProviderName = res.provider;
+              pushStatus = NotificationDeliveryStatus.DISPATCHED;
+              await prisma.pushDeviceToken.update({
+                where: { id: token.id },
+                data: { lastUsedAt: new Date() },
+              });
+            } catch (err) {
+              pushStatus = NotificationDeliveryStatus.FAILED;
+              failureReason = err instanceof Error ? err.message : 'Push delivery failed';
+              logger.warn(
+                { err, userId: user.id, tokenId: token.id, platform: token.platform },
+                'Push notification delivery failed',
+              );
+            }
+          }
+
+          await prisma.notificationRecord
+            .create({
+              data: {
+                userId: user.id,
+                eventType: payload.eventType,
+                channel: NotificationChannel.PUSH,
+                title: payload.title,
+                body: payload.body,
+                ...(payload.metadata ? { metadata: payload.metadata } : {}),
+                deliveryStatus: pushStatus,
+                providerName: pushProviderName,
+                ...(failureReason ? { failureReason } : {}),
+                idempotencyKey: pushKey,
+                dispatchedAt:
+                  pushStatus === NotificationDeliveryStatus.DISPATCHED ? new Date() : null,
+              },
+            })
+            .catch(() => undefined);
+        }
+      }
+    }
+  }
+
+  async registerDeviceToken(params: {
+    userId: string;
+    input: RegisterDeviceTokenBody;
+    requestId?: string;
+    ipAddress?: string;
+  }) {
+    const tokenHash = hashDeviceToken(params.input.deviceToken);
+    const providerName =
+      params.input.platform === DevicePlatform.IOS
+        ? 'apns'
+        : params.input.platform === DevicePlatform.ANDROID
+          ? 'fcm'
+          : 'web';
+
+    const record = await prisma.$transaction(async (tx) => {
+      const saved = await tx.pushDeviceToken.upsert({
+        where: { tokenHash },
+        create: {
+          userId: params.userId,
+          platform: params.input.platform,
+          providerName,
+          tokenHash,
+          deviceToken: params.input.deviceToken,
+          deviceLabel: params.input.deviceLabel ?? null,
+          isActive: true,
+        },
+        update: {
+          userId: params.userId,
+          platform: params.input.platform,
+          providerName,
+          deviceToken: params.input.deviceToken,
+          deviceLabel: params.input.deviceLabel ?? null,
+          isActive: true,
+          revokedAt: null,
+        },
+        select: {
+          id: true,
+          platform: true,
+          providerName: true,
+          deviceLabel: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+
+      await recordAuditLog(
+        {
+          actorId: params.userId,
+          action: 'notification.device_token.registered',
+          entityType: 'PushDeviceToken',
+          entityId: saved.id,
+          metadata: { platform: saved.platform, providerName: saved.providerName },
+          requestId: params.requestId ?? null,
+          ipAddress: params.ipAddress ?? null,
+        },
+        tx,
+      );
+
+      return saved;
+    });
+
+    return {
+      ...record,
+      tokenPreview: maskDeviceToken(params.input.deviceToken),
+    };
+  }
+
+  async listMyDeviceTokens(userId: string) {
+    const tokens = await prisma.pushDeviceToken.findMany({
+      where: { userId },
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true,
+        platform: true,
+        providerName: true,
+        deviceLabel: true,
+        isActive: true,
+        revokedAt: true,
+        lastUsedAt: true,
+        createdAt: true,
+      },
+    });
+    return tokens;
+  }
+
+  async revokeDeviceToken(params: {
+    userId: string;
+    tokenId: string;
+    requestId?: string;
+    ipAddress?: string;
+  }) {
+    const token = await prisma.pushDeviceToken.findFirst({
+      where: { id: params.tokenId, userId: params.userId },
+      select: { id: true, isActive: true, revokedAt: true },
+    });
+
+    if (!token) {
+      throw new NotFoundError('Device token not found', 'DEVICE_TOKEN_NOT_FOUND');
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.pushDeviceToken.update({
+        where: { id: token.id },
+        data: { isActive: false, revokedAt: token.revokedAt ?? new Date() },
+        select: { id: true, isActive: true, revokedAt: true },
+      });
+
+      await recordAuditLog(
+        {
+          actorId: params.userId,
+          action: 'notification.device_token.revoked',
+          entityType: 'PushDeviceToken',
+          entityId: token.id,
+          requestId: params.requestId ?? null,
+          ipAddress: params.ipAddress ?? null,
+        },
+        tx,
+      );
+
+      return updated;
+    });
+  }
+
+  async getDeliveryAnalytics(hours: number) {
+    const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+    const [grouped, activeTokens] = await Promise.all([
+      prisma.notificationRecord.groupBy({
+        by: ['channel', 'deliveryStatus', 'providerName'],
+        where: { createdAt: { gte: since } },
+        _count: { id: true },
+      }),
+      prisma.pushDeviceToken.groupBy({
+        by: ['platform'],
+        where: { isActive: true },
+        _count: { id: true },
+      }),
+    ]);
+
+    return {
+      windowHours: hours,
+      since: since.toISOString(),
+      deliveries: grouped.map((g) => ({
+        channel: g.channel,
+        deliveryStatus: g.deliveryStatus,
+        providerName: g.providerName,
+        count: g._count.id,
+      })),
+      activePushDevicesByPlatform: Object.fromEntries(
+        activeTokens.map((t) => [t.platform, t._count.id]),
+      ),
+    };
   }
 }
 

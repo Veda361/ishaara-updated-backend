@@ -33,6 +33,12 @@ export const resolveSosSchema = z.object({
   isFalseAlarm: z.boolean().default(false),
 });
 
+export const assignSosSchema = z.object({
+  assignedToUserId: uuidSchema,
+  notes: z.string().trim().min(3).max(500).optional(),
+});
+
 export type CreateSosBody = z.infer<typeof createSosSchema>;
 export type SosActionNotesBody = z.infer<typeof sosActionNotesSchema>;
 export type ResolveSosBody = z.infer<typeof resolveSosSchema>;
+export type AssignSosBody = z.infer<typeof assignSosSchema>;

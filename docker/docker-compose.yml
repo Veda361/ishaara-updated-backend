@@ -51,11 +51,39 @@ services:
       - ../.env
     environment:
       NODE_ENV: development
+      PROCESS_ROLE: ${PROCESS_ROLE:-all}
       DATABASE_URL: postgresql://${POSTGRES_USER:-ishaara}:${POSTGRES_PASSWORD:-ishaara_dev_password}@postgres:5432/${POSTGRES_DB:-ishaara_db}?schema=public
       DATABASE_URL_UNPOOLED: postgresql://${POSTGRES_USER:-ishaara}:${POSTGRES_PASSWORD:-ishaara_dev_password}@postgres:5432/${POSTGRES_DB:-ishaara_db}?schema=public
       REDIS_URL: redis://redis:6379
     ports:
       - '127.0.0.1:${PORT:-4000}:4000'
+    volumes:
+      - ..:/app
+      - ishaara_node_modules:/app/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - ishaara_internal
+
+  worker:
+    profiles: ['split']
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: ishaara-worker-dev
+    restart: unless-stopped
+    command: ['npm', 'run', 'dev:worker']
+    env_file:
+      - ../.env
+    environment:
+      NODE_ENV: development
+      PROCESS_ROLE: worker
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ishaara}:${POSTGRES_PASSWORD:-ishaara_dev_password}@postgres:5432/${POSTGRES_DB:-ishaara_db}?schema=public
+      DATABASE_URL_UNPOOLED: postgresql://${POSTGRES_USER:-ishaara}:${POSTGRES_PASSWORD:-ishaara_dev_password}@postgres:5432/${POSTGRES_DB:-ishaara_db}?schema=public
+      REDIS_URL: redis://redis:6379
     volumes:
       - ..:/app
       - ishaara_node_modules:/app/node_modules

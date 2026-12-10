@@ -1,9 +1,12 @@
 import type { Request, Response } from 'express';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequiredParam } from '../../shared/utils/request-params.js';
-import { sendPaginated, sendSuccess } from '../../shared/utils/response.js';
+import { getValidatedQuery } from '../../middleware/validation.js';
+import { sendCreated, sendPaginated, sendSuccess } from '../../shared/utils/response.js';
 import type {
+  DeliveryAnalyticsQuery,
   ListNotificationsQuery,
+  RegisterDeviceTokenBody,
   UpdateNotificationPreferencesBody,
 } from './notifications.schema.js';
 import { notificationsService } from './notifications.service.js';
@@ -52,5 +55,41 @@ export const notificationsController = {
     const body = req.body as UpdateNotificationPreferencesBody;
     const pref = await notificationsService.updatePreferences(userId, body);
     sendSuccess(res, pref, 'Notification preferences updated');
+  },
+
+  registerDeviceToken: async (req: Request, res: Response): Promise<void> => {
+    const userId = requireUserId(req);
+    const body = req.body as RegisterDeviceTokenBody;
+    const token = await notificationsService.registerDeviceToken({
+      userId,
+      input: body,
+      requestId: req.requestId,
+      ...(req.ip ? { ipAddress: req.ip } : {}),
+    });
+    sendCreated(res, token, 'Device token registered');
+  },
+
+  listDeviceTokens: async (req: Request, res: Response): Promise<void> => {
+    const userId = requireUserId(req);
+    const tokens = await notificationsService.listMyDeviceTokens(userId);
+    sendSuccess(res, tokens, 'Device tokens retrieved');
+  },
+
+  revokeDeviceToken: async (req: Request, res: Response): Promise<void> => {
+    const userId = requireUserId(req);
+    const tokenId = getRequiredParam(req, 'tokenId');
+    const revoked = await notificationsService.revokeDeviceToken({
+      userId,
+      tokenId,
+      requestId: req.requestId,
+      ...(req.ip ? { ipAddress: req.ip } : {}),
+    });
+    sendSuccess(res, revoked, 'Device token revoked');
+  },
+
+  deliveryAnalytics: async (_req: Request, res: Response): Promise<void> => {
+    const query = getValidatedQuery<DeliveryAnalyticsQuery>(res);
+    const analytics = await notificationsService.getDeliveryAnalytics(query.hours);
+    sendSuccess(res, analytics, 'Notification delivery analytics retrieved');
   },
 };

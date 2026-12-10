@@ -6,6 +6,8 @@ import {
   type AccountStatus,
   type GlobalRole,
 } from '../shared/constants/roles.js';
+import type { PlatformRole } from '../generated/prisma/enums.js';
+import type { PlatformPermission } from './permissions/platform-permissions.js';
 import { auth } from './better-auth.js';
 
 export interface AuthenticatedUser {
@@ -19,6 +21,8 @@ export interface AuthenticatedUser {
   accountStatus: AccountStatus;
   isActive: boolean;
   isPlatformReviewer: boolean;
+  platformRoles?: readonly PlatformRole[];
+  platformPermissions?: readonly PlatformPermission[];
 }
 
 export interface AuthenticatedSession {

@@ -11,44 +11,71 @@ import { registerPhase3Workers } from './jobs/workers/phase3-workers.js';
 import { registerPhase4Workers } from './jobs/workers/phase4-workers.js';
 import { registerPhase5Workers } from './jobs/workers/phase5-workers.js';
 import { workerRegistry } from './jobs/workers/worker-factory.js';
+import { publishWorkerHeartbeat } from './modules/operational-monitoring/operational-monitoring.service.js';
 import { createSocketServer, type SocketServerHandle } from './realtime/socket-server.js';
 
 export interface RunningServer {
-  httpServer: HttpServer;
-  socketServer: SocketServerHandle;
+  httpServer?: HttpServer;
+  socketServer?: SocketServerHandle;
   shutdown(signal: string): Promise<void>;
 }
 
-export async function startServer(): Promise<RunningServer> {
+export async function startServer(roleOverride?: 'all' | 'api' | 'worker'): Promise<RunningServer> {
+  const processRole = roleOverride ?? env.PROCESS_ROLE;
+  const runHttp = processRole === 'all' || processRole === 'api';
+  const runWorkers = processRole === 'all' || processRole === 'worker';
+
   await connectDatabase();
   await connectRedis();
   await queueRegistry.initialize();
-  await registerPhase2Workers(workerRegistry);
-  await registerPhase3Workers(workerRegistry);
-  await registerPhase4Workers(workerRegistry);
-  await registerPhase5Workers(workerRegistry);
-  await registerFoundationSchedulers(queueRegistry);
 
-  const app = createApp();
-  const httpServer = createServer(app);
-  const socketServer = await createSocketServer(httpServer);
+  let heartbeatTimer: NodeJS.Timeout | null = null;
 
-  await new Promise<void>((resolve, reject) => {
-    httpServer.once('error', reject);
-    httpServer.listen(env.PORT, () => {
-      httpServer.off('error', reject);
-      resolve();
+  if (runWorkers) {
+    await registerPhase2Workers(workerRegistry);
+    await registerPhase3Workers(workerRegistry);
+    await registerPhase4Workers(workerRegistry);
+    await registerPhase5Workers(workerRegistry);
+    await registerFoundationSchedulers(queueRegistry);
+
+    await publishWorkerHeartbeat(processRole);
+    heartbeatTimer = setInterval(() => {
+      void publishWorkerHeartbeat(processRole).catch((err: unknown) => {
+        logger.warn({ err }, 'Failed to publish worker heartbeat');
+      });
+    }, env.WORKER_HEARTBEAT_INTERVAL_SECONDS * 1000);
+    heartbeatTimer.unref();
+  }
+
+  let httpServer: HttpServer | undefined;
+  let socketServer: SocketServerHandle | undefined;
+
+  if (runHttp) {
+    const app = createApp();
+    const srv = createServer(app);
+    httpServer = srv;
+    socketServer = await createSocketServer(srv);
+
+    await new Promise<void>((resolve, reject) => {
+      srv.once('error', reject);
+      srv.listen(env.PORT, () => {
+        srv.off('error', reject);
+        resolve();
+      });
     });
-  });
 
-  logger.info(
-    {
-      port: env.PORT,
-      apiPrefix: env.API_PREFIX,
-      env: env.NODE_ENV,
-    },
-    'ISHAARA backend server listening',
-  );
+    logger.info(
+      {
+        port: env.PORT,
+        apiPrefix: env.API_PREFIX,
+        env: env.NODE_ENV,
+        processRole,
+      },
+      'ISHAARA backend HTTP server listening',
+    );
+  } else {
+    logger.info({ env: env.NODE_ENV, processRole }, 'ISHAARA background worker process running');
+  }
 
   let isShuttingDown = false;
 
@@ -58,7 +85,7 @@ export async function startServer(): Promise<RunningServer> {
     }
     isShuttingDown = true;
 
-    logger.info({ signal }, 'Graceful shutdown initiated');
+    logger.info({ signal, processRole }, 'Graceful shutdown initiated');
 
     const forceTimer = setTimeout(() => {
       logger.error('Graceful shutdown timed out; forcing exit');
@@ -67,19 +94,30 @@ export async function startServer(): Promise<RunningServer> {
     forceTimer.unref();
 
     try {
-      await new Promise<void>((resolve, reject) => {
-        httpServer.close((error) => {
-          if (error) {
-            reject(error);
-            return;
-          }
-          resolve();
-        });
-      });
-      logger.info('HTTP server closed');
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
 
-      await socketServer.close();
-      await workerRegistry.close();
+      if (httpServer) {
+        await new Promise<void>((resolve, reject) => {
+          httpServer.close((error) => {
+            if (error) {
+              reject(error);
+              return;
+            }
+            resolve();
+          });
+        });
+        logger.info('HTTP server closed');
+      }
+
+      if (socketServer) {
+        await socketServer.close();
+      }
+      if (runWorkers) {
+        await workerRegistry.close();
+      }
       await queueRegistry.close();
       await disconnectRedis();
       await disconnectDatabase();
@@ -113,8 +151,8 @@ export async function startServer(): Promise<RunningServer> {
   });
 
   return {
-    httpServer,
-    socketServer,
+    ...(httpServer ? { httpServer } : {}),
+    ...(socketServer ? { socketServer } : {}),
     shutdown,
   };
 }

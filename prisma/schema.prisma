@@ -326,6 +326,71 @@ enum NotificationDeliveryStatus {
   FAILED
 }
 
+enum PlatformRole {
+  PLATFORM_ADMIN
+  PLATFORM_REVIEWER
+  SUPPORT_AGENT
+  FINANCE_OPERATOR
+  SECURITY_OPERATOR
+}
+
+enum ReconciliationStatus {
+  IN_PROGRESS
+  COMPLETED
+  DISCREPANCIES_FOUND
+  RESOLVED
+}
+
+enum DiscrepancyType {
+  MISSING_IN_PLATFORM
+  MISSING_IN_GATEWAY
+  AMOUNT_MISMATCH
+  STATUS_MISMATCH
+  CURRENCY_MISMATCH
+}
+
+enum DiscrepancyResolutionStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED_COMPENSATED
+  RESOLVED_NO_ACTION
+  DISMISSED
+}
+
+enum ModerationTargetType {
+  RATING
+  CONVERSATION
+  MESSAGE
+  VERIFICATION_CASE
+}
+
+enum ModerationCaseStatus {
+  OPEN
+  IN_REVIEW
+  ACTION_TAKEN
+  DISMISSED
+}
+
+enum SecurityAlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum SecurityAlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+  DISMISSED
+}
+
+enum DevicePlatform {
+  ANDROID
+  IOS
+  WEB
+}
+
 model User {
   id                  String        @id @default(uuid()) @db.Uuid
   name                String
@@ -344,42 +409,59 @@ model User {
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 
-  sessions                  Session[]
-  accounts                  Account[]
-  passengerProfile          PassengerProfile?
-  driverProfile             DriverProfile?
-  agencyMemberships         AgencyMembership[]
-  ownedAgencies             Agency[]                    @relation("AgencyOwner")
-  auditLogs                 AuditLog[]                  @relation("AuditActor")
-  uploadedStorageObjects    StorageObject[]
-  submittedDocuments        DocumentRecord[]            @relation("DocumentUploader")
-  reviewedVerificationCases VerificationCase[]          @relation("VerificationReviewer")
-  reviewHistoryActions      VerificationReviewHistory[] @relation("ReviewHistoryActor")
-  vehicleAssignmentsMade    VehicleAssignment[]         @relation("VehicleAssigner")
-  passengerBookings         Booking[]                   @relation("PassengerBookings")
-  seatReservations          SeatReservation[]
-  bookingStatusChanges      BookingStatusHistory[]      @relation("BookingStatusActor")
-  paymentTransactions       PaymentTransaction[]
-  requestedRefunds          RefundTransaction[]         @relation("RefundRequester")
-  ledgerAccounts            LedgerAccount[]
-  passengerConversations    Conversation[]              @relation("ConversationPassenger")
-  driverConversations       Conversation[]              @relation("ConversationDriver")
-  conversationParticipants  ConversationParticipant[]
-  sentMessages              Message[]                   @relation("MessageSender")
-  messageReceipts           MessageReceipt[]
-  triggeredSosIncidents     SosIncident[]               @relation("SosTriggeredBy")
-  acknowledgedSosIncidents  SosIncident[]               @relation("SosAcknowledgedBy")
-  resolvedSosIncidents      SosIncident[]               @relation("SosResolvedBy")
-  sosHistoryActions         SosIncidentHistory[]        @relation("SosHistoryActor")
-  ratingsGiven              Rating[]                    @relation("RatingRater")
-  ratingsReceived           Rating[]                    @relation("RatingRatee")
-  createdSupportTickets     SupportTicket[]             @relation("TicketCreator")
-  assignedSupportTickets    SupportTicket[]             @relation("TicketAssignee")
-  supportTicketMessages     SupportTicketMessage[]      @relation("SupportMessageSender")
-  supportAttachments        SupportTicketAttachment[] @relation("SupportAttachmentUploader")
-  supportInternalNotes      SupportInternalNote[]       @relation("SupportInternalNoteAuthor")
-  notificationPreference    NotificationPreference?
-  notifications             NotificationRecord[]
+  sessions                   Session[]
+  accounts                   Account[]
+  passengerProfile           PassengerProfile?
+  driverProfile              DriverProfile?
+  agencyMemberships          AgencyMembership[]
+  ownedAgencies              Agency[]                    @relation("AgencyOwner")
+  auditLogs                  AuditLog[]                  @relation("AuditActor")
+  uploadedStorageObjects     StorageObject[]
+  submittedDocuments         DocumentRecord[]            @relation("DocumentUploader")
+  reviewedVerificationCases  VerificationCase[]          @relation("VerificationReviewer")
+  reviewHistoryActions       VerificationReviewHistory[] @relation("ReviewHistoryActor")
+  vehicleAssignmentsMade     VehicleAssignment[]         @relation("VehicleAssigner")
+  passengerBookings          Booking[]                   @relation("PassengerBookings")
+  seatReservations           SeatReservation[]
+  bookingStatusChanges       BookingStatusHistory[]      @relation("BookingStatusActor")
+  paymentTransactions        PaymentTransaction[]
+  requestedRefunds           RefundTransaction[]         @relation("RefundRequester")
+  ledgerAccounts             LedgerAccount[]
+  passengerConversations     Conversation[]              @relation("ConversationPassenger")
+  driverConversations        Conversation[]              @relation("ConversationDriver")
+  conversationParticipants   ConversationParticipant[]
+  sentMessages               Message[]                   @relation("MessageSender")
+  messageReceipts            MessageReceipt[]
+  triggeredSosIncidents      SosIncident[]               @relation("SosTriggeredBy")
+  acknowledgedSosIncidents   SosIncident[]               @relation("SosAcknowledgedBy")
+  resolvedSosIncidents       SosIncident[]               @relation("SosResolvedBy")
+  sosHistoryActions          SosIncidentHistory[]        @relation("SosHistoryActor")
+  ratingsGiven               Rating[]                    @relation("RatingRater")
+  ratingsReceived            Rating[]                    @relation("RatingRatee")
+  createdSupportTickets      SupportTicket[]             @relation("TicketCreator")
+  assignedSupportTickets     SupportTicket[]             @relation("TicketAssignee")
+  supportTicketMessages      SupportTicketMessage[]      @relation("SupportMessageSender")
+  supportAttachments         SupportTicketAttachment[]   @relation("SupportAttachmentUploader")
+  supportInternalNotes       SupportInternalNote[]       @relation("SupportInternalNoteAuthor")
+  notificationPreference     NotificationPreference?
+  notifications              NotificationRecord[]
+  adminRoleAssignments       AdminRoleAssignment[]       @relation("AdminRoleUser")
+  grantedAdminRoles          AdminRoleAssignment[]       @relation("AdminRoleGrantor")
+  adminActions               AdminActionLog[]            @relation("AdminActionActor")
+  initiatedReconciliations   FinancialReconciliation[]   @relation("ReconciliationInitiator")
+  resolvedReconciliations    FinancialReconciliation[]   @relation("ReconciliationResolver")
+  resolvedDiscrepancies      ReconciliationDiscrepancy[] @relation("DiscrepancyResolver")
+  supportAssignmentsReceived SupportAssignment[]         @relation("SupportAssignee")
+  supportAssignmentsMade     SupportAssignment[]         @relation("SupportAssigner")
+  assignedSosIncidents       SosIncident[]               @relation("SosAssignee")
+  moderationCasesReported    ModerationCase[]            @relation("ModerationReporter")
+  moderationCasesAssigned    ModerationCase[]            @relation("ModerationAssignee")
+  moderationCasesResolved    ModerationCase[]            @relation("ModerationResolver")
+  securityAlerts             SecurityAlert[]             @relation("SecurityAlertUser")
+  acknowledgedAlerts         SecurityAlert[]             @relation("SecurityAlertAck")
+  resolvedAlerts             SecurityAlert[]             @relation("SecurityAlertResolver")
+  pushDeviceTokens           PushDeviceToken[]
+  updatedFeatureFlags        FeatureFlag[]               @relation("FeatureFlagUpdater")
 
   @@index([phoneNumber])
   @@index([globalRole])
@@ -470,7 +552,7 @@ model DriverProfile {
 
   agencyAssociations AgencyDriver[]
   verificationCases  VerificationCase[]
-  ownedVehicles      Vehicle[]           @relation("DriverVehicles")
+  ownedVehicles      Vehicle[]                @relation("DriverVehicles")
   vehicleAssignments VehicleAssignment[]
   journeyOffers      JourneyOffer[]
   settlements        SettlementRecord[]
@@ -520,6 +602,7 @@ model Agency {
   trackingSessions   JourneyTrackingSession[]
   sosIncidents       SosIncident[]
   supportTickets     SupportTicket[]
+  securityAlerts     SecurityAlert[]
 
   @@index([slug])
   @@index([ownerId])
@@ -788,13 +871,13 @@ model OutboxEvent {
 }
 
 model JourneyOffer {
-  id                       String                                  @id @default(uuid()) @db.Uuid
-  driverProfileId          String                                  @db.Uuid
-  driverProfile            DriverProfile                           @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
-  agencyId                 String?                                 @db.Uuid
-  agency                   Agency?                                 @relation(fields: [agencyId], references: [id], onDelete: Restrict)
-  vehicleId                String                                  @db.Uuid
-  vehicle                  Vehicle                                 @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  id                       String                                      @id @default(uuid()) @db.Uuid
+  driverProfileId          String                                      @db.Uuid
+  driverProfile            DriverProfile                               @relation(fields: [driverProfileId], references: [id], onDelete: Restrict)
+  agencyId                 String?                                     @db.Uuid
+  agency                   Agency?                                     @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+  vehicleId                String                                      @db.Uuid
+  vehicle                  Vehicle                                     @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
   providerType             JourneyProviderType
   originLabel              String
   originLatitude           Float
@@ -814,21 +897,21 @@ model JourneyOffer {
   estimatedArrivalTime     DateTime?
   totalVehicleCapacity     Int
   publishedSeats           Int
-  reservedSeats            Int                                     @default(0)
+  reservedSeats            Int                                         @default(0)
   availableSeats           Int
   farePerSeatMinor         Int
-  currency                 String                                  @default("INR")
-  maxDetourMeters          Int                                     @default(5000)
-  maxDetourSeconds         Int                                     @default(900)
-  pickupFlexibilityMeters  Int                                     @default(1000)
-  dropoffFlexibilityMeters Int                                     @default(1000)
-  status                   JourneyStatus                           @default(DRAFT)
+  currency                 String                                      @default("INR")
+  maxDetourMeters          Int                                         @default(5000)
+  maxDetourSeconds         Int                                         @default(900)
+  pickupFlexibilityMeters  Int                                         @default(1000)
+  dropoffFlexibilityMeters Int                                         @default(1000)
+  status                   JourneyStatus                               @default(DRAFT)
   publishedAt              DateTime?
   cancelledAt              DateTime?
   cancellationReason       String?
   expiredAt                DateTime?
-  createdAt                DateTime                                @default(now())
-  updatedAt                DateTime                                @updatedAt
+  createdAt                DateTime                                    @default(now())
+  updatedAt                DateTime                                    @updatedAt
 
   bookings         Booking[]
   seatReservations SeatReservation[]
@@ -956,8 +1039,9 @@ model PaymentTransaction {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
-  refunds RefundTransaction[]
-  supportTickets SupportTicket[]
+  refunds                     RefundTransaction[]
+  supportTickets              SupportTicket[]
+  reconciliationDiscrepancies ReconciliationDiscrepancy[]
 
   @@index([bookingId, status])
   @@index([passengerUserId, createdAt])
@@ -1036,7 +1120,8 @@ model LedgerJournalEntry {
   currency       String   @default("INR")
   createdAt      DateTime @default(now())
 
-  entries LedgerEntry[]
+  entries                     LedgerEntry[]
+  reconciliationDiscrepancies ReconciliationDiscrepancy[]
 
   @@index([referenceType, referenceId])
   @@map("ledger_journal_entries")
@@ -1238,6 +1323,9 @@ model SosIncident {
   acknowledgedBy            User?             @relation("SosAcknowledgedBy", fields: [acknowledgedByUserId], references: [id], onDelete: SetNull)
   acknowledgedAt            DateTime?
   escalatedAt               DateTime?
+  escalationCount           Int               @default(0)
+  assignedToUserId          String?           @db.Uuid
+  assignedTo                User?             @relation("SosAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
   resolvedByUserId          String?           @db.Uuid
   resolvedBy                User?             @relation("SosResolvedBy", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
   resolvedAt                DateTime?
@@ -1252,6 +1340,7 @@ model SosIncident {
 
   @@index([triggeredByUserId, createdAt])
   @@index([agencyId, status])
+  @@index([assignedToUserId, status])
   @@index([status, createdAt])
   @@index([journeyId])
   @@index([bookingId])
@@ -1325,6 +1414,7 @@ model SupportTicket {
   messages      SupportTicketMessage[]
   attachments   SupportTicketAttachment[]
   internalNotes SupportInternalNote[]
+  assignments   SupportAssignment[]
 
   @@index([createdByUserId, createdAt])
   @@index([agencyId, status])
@@ -1415,4 +1505,236 @@ model NotificationRecord {
   @@index([userId, createdAt])
   @@index([deliveryStatus, createdAt])
   @@map("notification_records")
+}
+
+// ==============================================================================
+// Phase 6: Platform Admin, Financial Reconciliation, Security Ops, Moderation,
+// Device Tokens, Feature Flags & Operational Observability
+// ==============================================================================
+
+model AdminRoleAssignment {
+  id              String       @id @default(uuid()) @db.Uuid
+  userId          String       @db.Uuid
+  user            User         @relation("AdminRoleUser", fields: [userId], references: [id], onDelete: Cascade)
+  role            PlatformRole
+  permissions     String[]     @default([])
+  isActive        Boolean      @default(true)
+  grantedByUserId String?      @db.Uuid
+  grantedBy       User?        @relation("AdminRoleGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+  reason          String?
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@unique([userId, role])
+  @@index([userId, isActive])
+  @@index([role, isActive])
+  @@map("admin_role_assignments")
+}
+
+model AdminActionLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String   @db.Uuid
+  actor       User     @relation("AdminActionActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  actorRole   String
+  action      String
+  targetType  String
+  targetId    String
+  reason      String
+  beforeState Json?
+  afterState  Json?
+  metadata    Json?
+  ipAddress   String?
+  requestId   String?
+  createdAt   DateTime @default(now())
+
+  @@index([actorUserId, createdAt])
+  @@index([targetType, targetId])
+  @@index([action, createdAt])
+  @@index([createdAt])
+  @@map("admin_action_logs")
+}
+
+model FinancialReconciliation {
+  id                 String               @id @default(uuid()) @db.Uuid
+  providerName       String
+  currency           String               @default("INR")
+  periodStart        DateTime
+  periodEnd          DateTime
+  status             ReconciliationStatus @default(IN_PROGRESS)
+  totalPlatformCount Int                  @default(0)
+  totalGatewayCount  Int                  @default(0)
+  matchedCount       Int                  @default(0)
+  discrepancyCount   Int                  @default(0)
+  platformTotalMinor BigInt               @default(0)
+  gatewayTotalMinor  BigInt               @default(0)
+  initiatedByUserId  String               @db.Uuid
+  initiatedBy        User                 @relation("ReconciliationInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
+  resolvedByUserId   String?              @db.Uuid
+  resolvedBy         User?                @relation("ReconciliationResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  summaryNotes       String?
+  completedAt        DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  discrepancies ReconciliationDiscrepancy[]
+
+  @@index([providerName, periodStart, periodEnd])
+  @@index([status, createdAt])
+  @@map("financial_reconciliations")
+}
+
+model ReconciliationDiscrepancy {
+  id                         String                      @id @default(uuid()) @db.Uuid
+  reconciliationId           String                      @db.Uuid
+  reconciliation             FinancialReconciliation     @relation(fields: [reconciliationId], references: [id], onDelete: Cascade)
+  paymentTransactionId       String?                     @db.Uuid
+  paymentTransaction         PaymentTransaction?         @relation(fields: [paymentTransactionId], references: [id], onDelete: SetNull)
+  providerOrderId            String?
+  providerPaymentId          String?
+  discrepancyType            DiscrepancyType
+  platformAmountMinor        BigInt?
+  gatewayAmountMinor         BigInt?
+  platformStatus             String?
+  gatewayStatus              String?
+  currency                   String                      @default("INR")
+  resolutionStatus           DiscrepancyResolutionStatus @default(OPEN)
+  resolutionNotes            String?
+  compensatingJournalEntryId String?                     @db.Uuid
+  compensatingJournalEntry   LedgerJournalEntry?         @relation(fields: [compensatingJournalEntryId], references: [id], onDelete: SetNull)
+  resolvedByUserId           String?                     @db.Uuid
+  resolvedBy                 User?                       @relation("DiscrepancyResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  resolvedAt                 DateTime?
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
+
+  @@index([reconciliationId, resolutionStatus])
+  @@index([paymentTransactionId])
+  @@map("reconciliation_discrepancies")
+}
+
+model SupportAssignment {
+  id               String        @id @default(uuid()) @db.Uuid
+  ticketId         String        @db.Uuid
+  ticket           SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  assignedToUserId String        @db.Uuid
+  assignedTo       User          @relation("SupportAssignee", fields: [assignedToUserId], references: [id], onDelete: Restrict)
+  assignedByUserId String?       @db.Uuid
+  assignedBy       User?         @relation("SupportAssigner", fields: [assignedByUserId], references: [id], onDelete: SetNull)
+  notes            String?
+  isActive         Boolean       @default(true)
+  assignedAt       DateTime      @default(now())
+  unassignedAt     DateTime?
+
+  @@index([ticketId, isActive])
+  @@index([assignedToUserId, isActive])
+  @@map("support_assignments")
+}
+
+model ModerationCase {
+  id               String               @id @default(uuid()) @db.Uuid
+  targetType       ModerationTargetType
+  targetId         String
+  reportedByUserId String?              @db.Uuid
+  reportedBy       User?                @relation("ModerationReporter", fields: [reportedByUserId], references: [id], onDelete: SetNull)
+  assignedToUserId String?              @db.Uuid
+  assignedTo       User?                @relation("ModerationAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  status           ModerationCaseStatus @default(OPEN)
+  reason           String
+  decision         String?
+  resolutionNotes  String?
+  resolvedByUserId String?              @db.Uuid
+  resolvedBy       User?                @relation("ModerationResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  resolvedAt       DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@index([targetType, targetId])
+  @@index([status, createdAt])
+  @@index([assignedToUserId, status])
+  @@map("moderation_cases")
+}
+
+model SecurityAlert {
+  id                   String                @id @default(uuid()) @db.Uuid
+  alertType            String
+  severity             SecurityAlertSeverity
+  status               SecurityAlertStatus   @default(OPEN)
+  userId               String?               @db.Uuid
+  user                 User?                 @relation("SecurityAlertUser", fields: [userId], references: [id], onDelete: SetNull)
+  agencyId             String?               @db.Uuid
+  agency               Agency?               @relation(fields: [agencyId], references: [id], onDelete: SetNull)
+  ipAddress            String?
+  summary              String
+  details              Json?
+  acknowledgedByUserId String?               @db.Uuid
+  acknowledgedBy       User?                 @relation("SecurityAlertAck", fields: [acknowledgedByUserId], references: [id], onDelete: SetNull)
+  acknowledgedAt       DateTime?
+  resolvedByUserId     String?               @db.Uuid
+  resolvedBy           User?                 @relation("SecurityAlertResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  resolvedAt           DateTime?
+  resolutionNotes      String?
+  expiresAt            DateTime?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  @@index([alertType, severity, status])
+  @@index([status, createdAt])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("security_alerts")
+}
+
+model PushDeviceToken {
+  id           String         @id @default(uuid()) @db.Uuid
+  userId       String         @db.Uuid
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform     DevicePlatform
+  providerName String
+  tokenHash    String         @unique
+  deviceToken  String
+  deviceLabel  String?
+  isActive     Boolean        @default(true)
+  revokedAt    DateTime?
+  lastUsedAt   DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([userId, isActive, platform])
+  @@map("push_device_tokens")
+}
+
+model FeatureFlag {
+  id                String   @id @default(uuid()) @db.Uuid
+  key               String   @unique
+  description       String
+  enabled           Boolean  @default(false)
+  rolloutPercentage Int      @default(100)
+  metadata          Json?
+  updatedByUserId   String?  @db.Uuid
+  updatedBy         User?    @relation("FeatureFlagUpdater", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("feature_flags")
+}
+
+model OperationalMetricSnapshot {
+  id                String   @id @default(uuid()) @db.Uuid
+  serviceRole       String
+  windowStart       DateTime
+  windowEnd         DateTime
+  requestCount      Int      @default(0)
+  errorCount        Int      @default(0)
+  avgLatencyMs      Float    @default(0)
+  p95LatencyMs      Float    @default(0)
+  activeSockets     Int      @default(0)
+  queueDepthSummary Json
+  workerHeartbeats  Json
+  providerHealth    Json
+  createdAt         DateTime @default(now())
+
+  @@index([serviceRole, createdAt])
+  @@map("operational_metric_snapshots")
 }

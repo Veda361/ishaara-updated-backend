@@ -5,6 +5,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { logger } from '../config/logger.js';
 import { createRedisClient } from '../config/redis.js';
 import { socketConfig } from '../config/socket.js';
+import { metricsRegistry } from '../modules/operational-monitoring/metrics.registry.js';
 import { attachBookingSocketIoEmitter } from './publishers/booking-events.publisher.js';
 import { attachSocketIoEmitter } from './publishers/journey-events.publisher.js';
 import { attachPhase5SocketIoEmitter } from './publishers/phase5-events.publisher.js';
@@ -53,6 +54,7 @@ export async function createSocketServer(
     const personalRoom = ROOM_BUILDERS.user(user.id);
 
     void socket.join(personalRoom);
+    metricsRegistry.setActiveSockets(io.engine.clientsCount);
     logger.info({ socketId: socket.id, userId: user.id }, 'Authenticated socket connected');
 
     socket.on('room:join', (room: unknown, ack?: (response: RoomJoinAck) => void) => {
@@ -89,6 +91,7 @@ export async function createSocketServer(
     });
 
     socket.on('disconnect', (reason) => {
+      metricsRegistry.setActiveSockets(io.engine.clientsCount);
       logger.info({ socketId: socket.id, userId: user.id, reason }, 'Socket disconnected');
     });
   });

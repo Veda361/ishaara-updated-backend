@@ -38,6 +38,17 @@ export const resolveSupportTicketSchema = z.object({
 
 export const assignSupportTicketSchema = z.object({
   assignedToUserId: uuidSchema,
+  notes: z.string().trim().min(3).max(500).optional(),
+});
+
+export const updateSupportPrioritySchema = z.object({
+  priority: z.enum(SupportTicketPriority),
+  reason: z.string().trim().min(5).max(500),
+});
+
+export const escalateSupportTicketSchema = z.object({
+  reason: z.string().trim().min(5).max(500),
+  priority: z.enum(SupportTicketPriority).default(SupportTicketPriority.URGENT),
 });
 
 export const addInternalNoteSchema = z.object({
@@ -51,5 +62,7 @@ export type AddTicketMessageBody = z.infer<typeof addTicketMessageSchema>;
 export type AddTicketAttachmentBody = z.infer<typeof addTicketAttachmentSchema>;
 export type ResolveSupportTicketBody = z.infer<typeof resolveSupportTicketSchema>;
 export type AssignSupportTicketBody = z.infer<typeof assignSupportTicketSchema>;
+export type UpdateSupportPriorityBody = z.infer<typeof updateSupportPrioritySchema>;
+export type EscalateSupportTicketBody = z.infer<typeof escalateSupportTicketSchema>;
 export type AddInternalNoteBody = z.infer<typeof addInternalNoteSchema>;
 export type ListSupportTicketsQuery = z.infer<typeof listSupportTicketsQuerySchema>;

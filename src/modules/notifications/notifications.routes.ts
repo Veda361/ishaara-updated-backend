@@ -1,10 +1,14 @@
 import { Router, type RequestHandler } from 'express';
 import { requireAuth } from '../../middleware/authentication.js';
+import { requirePlatformPermission } from '../../middleware/platform-permission.js';
 import { validateRequest } from '../../middleware/validation.js';
 import { notificationsController } from './notifications.controller.js';
 import {
+  deliveryAnalyticsQuerySchema,
+  deviceTokenIdParamSchema,
   listNotificationsQuerySchema,
   notificationIdParamSchema,
+  registerDeviceTokenSchema,
   updateNotificationPreferencesSchema,
 } from './notifications.schema.js';
 
@@ -33,6 +37,27 @@ export function createNotificationsRouter(deps: NotificationsRouterDeps = {}): R
     '/preferences',
     validateRequest({ body: updateNotificationPreferencesSchema }),
     notificationsController.updatePreferences,
+  );
+
+  // Push Device Tokens (Phase 6)
+  router.get('/device-tokens', notificationsController.listDeviceTokens);
+  router.post(
+    '/device-tokens',
+    validateRequest({ body: registerDeviceTokenSchema }),
+    notificationsController.registerDeviceToken,
+  );
+  router.delete(
+    '/device-tokens/:tokenId',
+    validateRequest({ params: deviceTokenIdParamSchema }),
+    notificationsController.revokeDeviceToken,
+  );
+
+  // Delivery Analytics (Platform Observability / Analytics only)
+  router.get(
+    '/analytics',
+    requirePlatformPermission('platform:analytics:read', 'platform:observability:read'),
+    validateRequest({ query: deliveryAnalyticsQuerySchema }),
+    notificationsController.deliveryAnalytics,
   );
 
   return router;

@@ -28,6 +28,7 @@ import { recordAuditLog } from '../../shared/utils/audit-log.js';
 import { assertValidBookingTransition } from '../bookings/booking-state-machine.js';
 import { calculateCancellationRefund } from '../bookings/cancellation-policy.js';
 import { seatReservationService } from '../bookings/seat-reservation.service.js';
+import { metricsRegistry } from '../operational-monitoring/metrics.registry.js';
 import { computePaymentSplit, ledgerService } from '../ledger/ledger.service.js';
 import type {
   CreatePaymentOrderBody,
@@ -568,6 +569,7 @@ export class PaymentsService {
       (input.rawTextFallback ? Buffer.from(input.rawTextFallback, 'utf8') : undefined);
 
     if (!payloadBuffer || !input.signature) {
+      metricsRegistry.recordWebhookEvent('invalidSignature');
       throw new UnauthorizedError(
         'Missing webhook payload or signature header',
         'INVALID_WEBHOOK_SIGNATURE',
@@ -576,9 +578,11 @@ export class PaymentsService {
 
     const signatureValid = this.paymentProvider.verifyWebhook(payloadBuffer, input.signature);
     if (!signatureValid) {
+      metricsRegistry.recordWebhookEvent('invalidSignature');
       throw new UnauthorizedError('Invalid payment webhook signature', 'INVALID_WEBHOOK_SIGNATURE');
     }
 
+    metricsRegistry.recordWebhookEvent('received');
     const parsed = this.paymentProvider.parseWebhookEvent(payloadBuffer);
 
     try {
@@ -829,6 +833,7 @@ export class PaymentsService {
         });
       }
 
+      metricsRegistry.recordWebhookEvent('processed');
       return {
         accepted: true,
         duplicate: false,
@@ -846,6 +851,7 @@ export class PaymentsService {
           status: PaymentWebhookStatus.IGNORED,
         };
       }
+      metricsRegistry.recordWebhookEvent('failed');
       throw error;
     }
   }

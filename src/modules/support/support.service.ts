@@ -2,16 +2,19 @@ import { prisma } from '../../config/database.js';
 import { AgencyRole, SupportTicketStatus } from '../../generated/prisma/enums.js';
 import { enqueueUserNotificationDispatch } from '../../jobs/producers/phase5-jobs.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
-import { recordAuditLog } from '../../shared/utils/audit-log.js';
+import { recordAdminAction, recordAuditLog } from '../../shared/utils/audit-log.js';
 import { sanitizeMessageContent } from '../messaging/messaging.service.js';
 import { assertValidSupportTicketTransition } from './support-state-machine.js';
 import type {
   AddInternalNoteBody,
   AddTicketAttachmentBody,
   AddTicketMessageBody,
+  AssignSupportTicketBody,
   CreateSupportTicketBody,
+  EscalateSupportTicketBody,
   ListSupportTicketsQuery,
   ResolveSupportTicketBody,
+  UpdateSupportPriorityBody,
 } from './support.schema.js';
 
 export class SupportService {
@@ -34,15 +37,16 @@ export class SupportService {
   }
 
   private async loadAuthorizedTicket(
-    actor: { userId: string; isPlatformReviewer: boolean },
+    actor: { userId: string; isPlatformReviewer: boolean; canAccessStaffOps?: boolean },
     ticketId: string,
   ) {
+    const canViewStaffNotes = actor.isPlatformReviewer || Boolean(actor.canAccessStaffOps);
     const ticket = await prisma.supportTicket.findUnique({
       where: { id: ticketId },
       include: {
         messages: { orderBy: { createdAt: 'asc' } },
         attachments: { orderBy: { createdAt: 'asc' } },
-        internalNotes: actor.isPlatformReviewer ? { orderBy: { createdAt: 'asc' } } : false,
+        internalNotes: canViewStaffNotes ? { orderBy: { createdAt: 'asc' } } : false,
         booking: {
           select: { id: true, status: true, totalAmountMinor: true, currency: true },
         },
@@ -64,7 +68,7 @@ export class SupportService {
         ])
       : false;
 
-    if (!actor.isPlatformReviewer && !isCreator && !isAgencyAdmin) {
+    if (!canViewStaffNotes && !isCreator && !isAgencyAdmin) {
       throw new ForbiddenError(
         'You are not authorized to access this support ticket',
         'SUPPORT_TICKET_ACCESS_DENIED',
@@ -222,12 +226,15 @@ export class SupportService {
     return { items, total };
   }
 
-  async getTicketDetail(actor: { userId: string; isPlatformReviewer: boolean }, ticketId: string) {
+  async getTicketDetail(
+    actor: { userId: string; isPlatformReviewer: boolean; canAccessStaffOps?: boolean },
+    ticketId: string,
+  ) {
     return this.loadAuthorizedTicket(actor, ticketId);
   }
 
   async addMessage(params: {
-    actor: { userId: string; isPlatformReviewer: boolean };
+    actor: { userId: string; isPlatformReviewer: boolean; canAccessStaffOps?: boolean };
     ticketId: string;
     input: AddTicketMessageBody;
     requestId?: string;
@@ -240,7 +247,8 @@ export class SupportService {
 
     const sanitizedBody = sanitizeMessageContent(params.input.body);
     const isStaff =
-      params.actor.isPlatformReviewer && ticket.createdByUserId !== params.actor.userId;
+      (params.actor.isPlatformReviewer || Boolean(params.actor.canAccessStaffOps)) &&
+      ticket.createdByUserId !== params.actor.userId;
 
     const nextStatus = isStaff
       ? SupportTicketStatus.WAITING_FOR_USER
@@ -357,13 +365,13 @@ export class SupportService {
   }
 
   async addInternalNote(params: {
-    actor: { userId: string; isPlatformReviewer: boolean };
+    actor: { userId: string; isPlatformReviewer: boolean; canAccessStaffOps?: boolean };
     ticketId: string;
     input: AddInternalNoteBody;
     requestId?: string;
     ipAddress?: string;
   }) {
-    if (!params.actor.isPlatformReviewer) {
+    if (!params.actor.isPlatformReviewer && !params.actor.canAccessStaffOps) {
       throw new ForbiddenError(
         'Only platform support staff may view or add internal notes',
         'STAFF_REQUIRED',
@@ -402,13 +410,13 @@ export class SupportService {
   }
 
   async resolveTicket(params: {
-    actor: { userId: string; isPlatformReviewer: boolean };
+    actor: { userId: string; isPlatformReviewer: boolean; canAccessStaffOps?: boolean };
     ticketId: string;
     input: ResolveSupportTicketBody;
     requestId?: string;
     ipAddress?: string;
   }) {
-    if (!params.actor.isPlatformReviewer) {
+    if (!params.actor.isPlatformReviewer && !params.actor.canAccessStaffOps) {
       throw new ForbiddenError(
         'Only authorized support staff may resolve tickets',
         'SUPPORT_RESOLVE_FORBIDDEN',
@@ -469,6 +477,153 @@ export class SupportService {
     });
 
     return updated;
+  }
+
+  async assignTicket(params: {
+    actor: { userId: string; actorRole: string };
+    ticketId: string;
+    input: AssignSupportTicketBody;
+    requestId?: string;
+    ipAddress?: string;
+  }) {
+    const [ticket, assignee] = await Promise.all([
+      prisma.supportTicket.findUnique({ where: { id: params.ticketId } }),
+      prisma.user.findUnique({
+        where: { id: params.input.assignedToUserId },
+        select: { id: true, isActive: true },
+      }),
+    ]);
+
+    if (!ticket) {
+      throw new NotFoundError('Support ticket not found', 'SUPPORT_TICKET_NOT_FOUND');
+    }
+    if (!assignee || !assignee.isActive) {
+      throw new NotFoundError('Target assignee user not found or inactive', 'USER_NOT_FOUND');
+    }
+
+    const nextStatus =
+      ticket.status === SupportTicketStatus.OPEN ? SupportTicketStatus.IN_PROGRESS : ticket.status;
+
+    return prisma.$transaction(async (tx) => {
+      await tx.supportAssignment.updateMany({
+        where: { ticketId: ticket.id, isActive: true },
+        data: { isActive: false, unassignedAt: new Date() },
+      });
+
+      const assignment = await tx.supportAssignment.create({
+        data: {
+          ticketId: ticket.id,
+          assignedToUserId: assignee.id,
+          assignedByUserId: params.actor.userId,
+          notes: params.input.notes ?? null,
+        },
+      });
+
+      const updatedTicket = await tx.supportTicket.update({
+        where: { id: ticket.id },
+        data: {
+          assignedToUserId: assignee.id,
+          status: nextStatus,
+        },
+      });
+
+      await recordAdminAction(
+        {
+          actorUserId: params.actor.userId,
+          actorRole: params.actor.actorRole,
+          action: 'support.ticket.assigned',
+          targetType: 'SupportTicket',
+          targetId: ticket.id,
+          reason: params.input.notes ?? `Assigned support ticket to ${assignee.id}`,
+          beforeState: { assignedToUserId: ticket.assignedToUserId, status: ticket.status },
+          afterState: { assignedToUserId: assignee.id, status: updatedTicket.status },
+          requestId: params.requestId ?? null,
+          ipAddress: params.ipAddress ?? null,
+        },
+        tx,
+      );
+
+      return { ticket: updatedTicket, assignment };
+    });
+  }
+
+  async updatePriority(params: {
+    actor: { userId: string; actorRole: string };
+    ticketId: string;
+    input: UpdateSupportPriorityBody;
+    requestId?: string;
+    ipAddress?: string;
+  }) {
+    const ticket = await prisma.supportTicket.findUnique({ where: { id: params.ticketId } });
+    if (!ticket) {
+      throw new NotFoundError('Support ticket not found', 'SUPPORT_TICKET_NOT_FOUND');
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.supportTicket.update({
+        where: { id: ticket.id },
+        data: { priority: params.input.priority },
+      });
+
+      await recordAdminAction(
+        {
+          actorUserId: params.actor.userId,
+          actorRole: params.actor.actorRole,
+          action: 'support.ticket.priority_updated',
+          targetType: 'SupportTicket',
+          targetId: ticket.id,
+          reason: params.input.reason,
+          beforeState: { priority: ticket.priority },
+          afterState: { priority: updated.priority },
+          requestId: params.requestId ?? null,
+          ipAddress: params.ipAddress ?? null,
+        },
+        tx,
+      );
+
+      return updated;
+    });
+  }
+
+  async escalateTicket(params: {
+    actor: { userId: string; actorRole: string };
+    ticketId: string;
+    input: EscalateSupportTicketBody;
+    requestId?: string;
+    ipAddress?: string;
+  }) {
+    const ticket = await prisma.supportTicket.findUnique({ where: { id: params.ticketId } });
+    if (!ticket) {
+      throw new NotFoundError('Support ticket not found', 'SUPPORT_TICKET_NOT_FOUND');
+    }
+
+    const nextStatus =
+      ticket.status === SupportTicketStatus.OPEN ? SupportTicketStatus.IN_PROGRESS : ticket.status;
+
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.supportTicket.update({
+        where: { id: ticket.id },
+        data: { priority: params.input.priority, status: nextStatus },
+      });
+
+      await recordAdminAction(
+        {
+          actorUserId: params.actor.userId,
+          actorRole: params.actor.actorRole,
+          action: 'support.ticket.escalated',
+          targetType: 'SupportTicket',
+          targetId: ticket.id,
+          reason: params.input.reason,
+          beforeState: { priority: ticket.priority, status: ticket.status },
+          afterState: { priority: updated.priority, status: updated.status },
+          requestId: params.requestId ?? null,
+          ipAddress: params.ipAddress ?? null,
+        },
+        tx,
+      );
+
+      return updated;
+    });
   }
 }
 

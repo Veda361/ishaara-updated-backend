@@ -31,20 +31,48 @@ import {
   reportConversationSchema,
   sendMessageSchema,
 } from '../../modules/messaging/messaging.schema.js';
-import { updateNotificationPreferencesSchema } from '../../modules/notifications/notifications.schema.js';
 import { createRatingSchema, reportRatingSchema } from '../../modules/ratings/ratings.schema.js';
-import {
-  createSosSchema,
-  resolveSosSchema,
-  sosActionNotesSchema,
-} from '../../modules/sos/sos.schema.js';
 import {
   addInternalNoteSchema,
   addTicketAttachmentSchema,
   addTicketMessageSchema,
+  assignSupportTicketSchema,
   createSupportTicketSchema,
+  escalateSupportTicketSchema,
   resolveSupportTicketSchema,
+  updateSupportPrioritySchema,
 } from '../../modules/support/support.schema.js';
+import {
+  adminReasonBodySchema,
+  adminReviewBookingBodySchema,
+  assignPlatformRoleBodySchema,
+} from '../../modules/admin/admin.schema.js';
+import { upsertFeatureFlagBodySchema } from '../../modules/feature-flags/feature-flags.schema.js';
+import {
+  createModerationCaseBodySchema,
+  moderateConversationBodySchema,
+  moderateRatingBodySchema,
+  reviewModerationCaseBodySchema,
+} from '../../modules/moderation/moderation.schema.js';
+import {
+  registerDeviceTokenSchema,
+  updateNotificationPreferencesSchema,
+} from '../../modules/notifications/notifications.schema.js';
+import {
+  resolveDiscrepancyBodySchema,
+  runReconciliationBodySchema,
+} from '../../modules/reconciliation/reconciliation.schema.js';
+import {
+  alertActionBodySchema,
+  createSecurityAlertBodySchema,
+  retentionSweepBodySchema,
+} from '../../modules/security-operations/security-operations.schema.js';
+import {
+  assignSosSchema,
+  createSosSchema,
+  resolveSosSchema,
+  sosActionNotesSchema,
+} from '../../modules/sos/sos.schema.js';
 import {
   ingestLocationSchema,
   trackingLifecycleSchema,
@@ -1158,15 +1186,381 @@ openApiRegistry.registerPath({
   responses: defaultResponses,
 });
 
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/notifications/device-tokens',
+  tags: ['Notifications'],
+  summary: 'Register push notification device token (FCM/APNs/Web)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: registerDeviceTokenSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'delete',
+  path: '/notifications/device-tokens/{tokenId}',
+  tags: ['Notifications'],
+  summary: 'Revoke push notification device token',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/notifications/analytics',
+  tags: ['Notifications'],
+  summary: 'Get notification channel delivery analytics (platform staff)',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/support/tickets/{ticketId}/assign',
+  tags: ['Support'],
+  summary: 'Assign support ticket to staff agent',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: assignSupportTicketSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'patch',
+  path: '/support/tickets/{ticketId}/priority',
+  tags: ['Support'],
+  summary: 'Update support ticket priority',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: updateSupportPrioritySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/support/tickets/{ticketId}/escalate',
+  tags: ['Support'],
+  summary: 'Escalate support ticket priority/status',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: escalateSupportTicketSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/sos/{incidentId}/assign',
+  tags: ['SOS'],
+  summary: 'Assign SOS incident handler',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: assignSosSchema } } } },
+  responses: defaultResponses,
+});
+
+// Phase 6 — Platform Administration
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/admin/overview',
+  tags: ['Platform Admin'],
+  summary: 'Get platform-wide operational overview metrics',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/admin/users',
+  tags: ['Platform Admin'],
+  summary: 'Paginated platform users listing',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/admin/users/{userId}/suspend',
+  tags: ['Platform Admin'],
+  summary: 'Suspend user account (audited with mandatory reason)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: adminReasonBodySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/admin/users/{userId}/reactivate',
+  tags: ['Platform Admin'],
+  summary: 'Reactivate suspended user account',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: adminReasonBodySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/admin/agencies/{agencyId}/suspend',
+  tags: ['Platform Admin'],
+  summary: 'Suspend agency operations',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: adminReasonBodySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/admin/agencies/{agencyId}/reactivate',
+  tags: ['Platform Admin'],
+  summary: 'Reactivate agency operations',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: adminReasonBodySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/admin/bookings/{bookingId}/review',
+  tags: ['Platform Admin'],
+  summary: 'Review suspicious booking with audit log & optional security alert',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: adminReviewBookingBodySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/admin/roles',
+  tags: ['Platform Admin'],
+  summary: 'Assign configurable platform role & permissions policy',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: assignPlatformRoleBodySchema } } } },
+  responses: defaultResponses,
+});
+
+// Phase 6 — Finance Operations & Reconciliation
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/finance-ops/dashboard',
+  tags: ['Finance Operations'],
+  summary: 'Currency-aware financial dashboard summary',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/finance-ops/commissions',
+  tags: ['Finance Operations'],
+  summary: 'Date-range platform & agency commission report',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/reconciliation/run',
+  tags: ['Reconciliation'],
+  summary: 'Run payment gateway reconciliation comparison',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: runReconciliationBodySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/reconciliation/discrepancies/{discrepancyId}/resolve',
+  tags: ['Reconciliation'],
+  summary: 'Resolve reconciliation discrepancy with optional compensating ledger journal entry',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: resolveDiscrepancyBodySchema } } } },
+  responses: defaultResponses,
+});
+
+// Phase 6 — Security Operations
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/security-ops/audit-logs',
+  tags: ['Security Operations'],
+  summary: 'Search sanitized audit logs',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/security-ops/summary',
+  tags: ['Security Operations'],
+  summary: 'Security threats, failed logins, webhook failures & abuse summary',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/security-ops/alerts',
+  tags: ['Security Operations'],
+  summary: 'Create security alert',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: createSecurityAlertBodySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/security-ops/alerts/{alertId}/resolve',
+  tags: ['Security Operations'],
+  summary: 'Resolve security alert',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: alertActionBodySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/security-ops/retention/sweep',
+  tags: ['Security Operations'],
+  summary: 'Execute security alert and audit retention sweep',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: retentionSweepBodySchema } } } },
+  responses: defaultResponses,
+});
+
+// Phase 6 — Moderation
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/moderation/cases',
+  tags: ['Moderation'],
+  summary: 'List moderation cases',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/moderation/cases',
+  tags: ['Moderation'],
+  summary: 'Create moderation case',
+  security: authSecurity,
+  request: {
+    body: { content: { 'application/json': { schema: createModerationCaseBodySchema } } },
+  },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/moderation/cases/{caseId}/review',
+  tags: ['Moderation'],
+  summary: 'Review moderation case',
+  security: authSecurity,
+  request: {
+    body: { content: { 'application/json': { schema: reviewModerationCaseBodySchema } } },
+  },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/moderation/ratings/{ratingId}/review',
+  tags: ['Moderation'],
+  summary: 'Moderate reported rating',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: moderateRatingBodySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/moderation/conversations/{conversationId}/review',
+  tags: ['Moderation'],
+  summary: 'Moderate reported conversation',
+  security: authSecurity,
+  request: {
+    body: { content: { 'application/json': { schema: moderateConversationBodySchema } } },
+  },
+  responses: defaultResponses,
+});
+
+// Phase 6 — Analytics
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/analytics/platform/overview',
+  tags: ['Analytics'],
+  summary: 'Platform-wide analytics overview (SQL aggregated, currency & timezone aware)',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/analytics/platform/drivers/utilization',
+  tags: ['Analytics'],
+  summary: 'Paginated driver seat & journey utilization report',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/analytics/platform/agencies/performance',
+  tags: ['Analytics'],
+  summary: 'Paginated agency performance report',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/analytics/agency/overview',
+  tags: ['Analytics'],
+  summary: 'Tenant-isolated agency analytics overview',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+// Phase 6 — Feature Flags & Observability
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/feature-flags',
+  tags: ['Feature Flags'],
+  summary: 'List platform feature flags & operational settings',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'put',
+  path: '/feature-flags/{key}',
+  tags: ['Feature Flags'],
+  summary: 'Upsert validated feature flag or operational setting (audited)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: upsertFeatureFlagBodySchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/ops/metrics',
+  tags: ['Observability'],
+  summary: 'Protected operational metrics endpoint (DB pool, Redis, BullMQ, HTTP, Socket.IO)',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/ops/jobs/failed',
+  tags: ['Observability'],
+  summary: 'List sanitized failed BullMQ jobs',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
 export function buildOpenApiDocument(serverUrl: string) {
   const generator = new OpenApiGeneratorV31(openApiRegistry.definitions);
   return generator.generateDocument({
     openapi: '3.1.0',
     info: {
       title: 'ISHAARA Backend API',
-      version: '0.5.0',
+      version: '0.6.0',
       description:
-        'Centralized Modular Monolith API for ISHAARA Passenger App, Driver App, and Agency Owner Dashboard.',
+        'Centralized Modular Monolith API for ISHAARA Passenger App, Driver App, Agency Owner Dashboard, and Platform Operations.',
     },
     servers: [
       {

@@ -12,9 +12,14 @@ import {
 } from '../../jobs/producers/phase5-jobs.js';
 import { phase5RealtimePublisher } from '../../realtime/publishers/phase5-events.publisher.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../shared/errors/app-error.js';
-import { recordAuditLog } from '../../shared/utils/audit-log.js';
+import { recordAdminAction, recordAuditLog } from '../../shared/utils/audit-log.js';
 import { assertValidSosTransition } from './sos-state-machine.js';
-import type { CreateSosBody, ResolveSosBody, SosActionNotesBody } from './sos.schema.js';
+import type {
+  AssignSosBody,
+  CreateSosBody,
+  ResolveSosBody,
+  SosActionNotesBody,
+} from './sos.schema.js';
 
 const RECENT_FALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -386,7 +391,7 @@ export class SosService {
   }
 
   async getIncidentById(
-    actor: { userId: string; isPlatformReviewer: boolean },
+    actor: { userId: string; isPlatformReviewer: boolean; canManageSos?: boolean },
     incidentId: string,
   ) {
     const incident = await prisma.sosIncident.findUnique({
@@ -411,6 +416,7 @@ export class SosService {
 
     if (
       !actor.isPlatformReviewer &&
+      !actor.canManageSos &&
       !isTriggerUser &&
       !isBookingPassenger &&
       !isJourneyDriver &&
@@ -423,7 +429,7 @@ export class SosService {
   }
 
   async acknowledgeIncident(params: {
-    actor: { userId: string; isPlatformReviewer: boolean };
+    actor: { userId: string; isPlatformReviewer: boolean; canManageSos?: boolean };
     incidentId: string;
     input: SosActionNotesBody;
     requestId?: string;
@@ -438,7 +444,7 @@ export class SosService {
       ? await this.isAgencySafetyManager(params.actor.userId, existing.agencyId)
       : false;
 
-    if (!params.actor.isPlatformReviewer && !isAgencySafety) {
+    if (!params.actor.isPlatformReviewer && !params.actor.canManageSos && !isAgencySafety) {
       throw new ForbiddenError(
         'Only platform safety personnel or authorized agency managers may acknowledge SOS incidents',
         'SOS_ACKNOWLEDGE_DENIED',
@@ -550,6 +556,7 @@ export class SosService {
         data: {
           status: SosIncidentStatus.ESCALATED,
           escalatedAt: now,
+          escalationCount: { increment: 1 },
         },
       });
 
@@ -600,13 +607,13 @@ export class SosService {
   }
 
   async resolveIncident(params: {
-    actor: { userId: string; isPlatformReviewer: boolean };
+    actor: { userId: string; isPlatformReviewer: boolean; canManageSos?: boolean };
     incidentId: string;
     input: ResolveSosBody;
     requestId?: string;
     ipAddress?: string;
   }) {
-    if (!params.actor.isPlatformReviewer) {
+    if (!params.actor.isPlatformReviewer && !params.actor.canManageSos) {
       throw new ForbiddenError(
         'Only authorized support or platform safety roles may resolve SOS incidents',
         'SOS_RESOLUTION_FORBIDDEN',
@@ -690,13 +697,13 @@ export class SosService {
   }
 
   async closeIncident(params: {
-    actor: { userId: string; isPlatformReviewer: boolean };
+    actor: { userId: string; isPlatformReviewer: boolean; canManageSos?: boolean };
     incidentId: string;
     input: SosActionNotesBody;
     requestId?: string;
     ipAddress?: string;
   }) {
-    if (!params.actor.isPlatformReviewer) {
+    if (!params.actor.isPlatformReviewer && !params.actor.canManageSos) {
       throw new ForbiddenError(
         'Only authorized support or platform safety roles may close SOS incidents',
         'SOS_CLOSE_FORBIDDEN',
@@ -760,6 +767,65 @@ export class SosService {
     });
 
     return updated;
+  }
+
+  async assignIncident(params: {
+    actor: { userId: string; actorRole: string };
+    incidentId: string;
+    input: AssignSosBody;
+    requestId?: string;
+    ipAddress?: string;
+  }) {
+    const [incident, assignee] = await Promise.all([
+      prisma.sosIncident.findUnique({ where: { id: params.incidentId } }),
+      prisma.user.findUnique({
+        where: { id: params.input.assignedToUserId },
+        select: { id: true, isActive: true },
+      }),
+    ]);
+
+    if (!incident) {
+      throw new NotFoundError('SOS incident not found', 'SOS_NOT_FOUND');
+    }
+    if (!assignee || !assignee.isActive) {
+      throw new NotFoundError('Target assignee user not found or inactive', 'USER_NOT_FOUND');
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.sosIncident.update({
+        where: { id: incident.id },
+        data: { assignedToUserId: assignee.id },
+        include: { history: { orderBy: { createdAt: 'asc' } } },
+      });
+
+      await tx.sosIncidentHistory.create({
+        data: {
+          incidentId: incident.id,
+          fromStatus: incident.status,
+          toStatus: incident.status,
+          actorUserId: params.actor.userId,
+          notes: params.input.notes ?? `Assigned incident handler ${assignee.id}`,
+        },
+      });
+
+      await recordAdminAction(
+        {
+          actorUserId: params.actor.userId,
+          actorRole: params.actor.actorRole,
+          action: 'sos.incident.assigned',
+          targetType: 'SosIncident',
+          targetId: incident.id,
+          reason: params.input.notes ?? `Assigned SOS incident to ${assignee.id}`,
+          beforeState: { assignedToUserId: incident.assignedToUserId },
+          afterState: { assignedToUserId: assignee.id },
+          ipAddress: params.ipAddress ?? null,
+          requestId: params.requestId ?? null,
+        },
+        tx,
+      );
+
+      return updated;
+    });
   }
 }
 

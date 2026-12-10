@@ -378,6 +378,59 @@ export class LedgerService {
       tx,
     );
   }
+
+  /**
+   * Append-only compensating journal entry for reconciliation or manual audit adjustments.
+   * Existing LedgerJournalEntry and LedgerEntry records are strictly immutable.
+   */
+  async postCompensatingJournalEntry(
+    params: {
+      referenceType: 'RECONCILIATION_ADJUSTMENT' | 'COMPENSATING_ADJUSTMENT';
+      referenceId: string;
+      idempotencyKey: string;
+      description: string;
+      currency: string;
+      debitAccountId: string;
+      debitAccountType: LedgerAccountType;
+      creditAccountId: string;
+      creditAccountType: LedgerAccountType;
+      amountMinorUnits: bigint;
+    },
+    tx: Prisma.TransactionClient = prisma,
+  ) {
+    if (params.debitAccountId === params.creditAccountId) {
+      throw new BadRequestError(
+        'Compensating journal debit and credit accounts must be distinct',
+        [],
+        'INVALID_COMPENSATING_ACCOUNTS',
+      );
+    }
+
+    return this.postBalancedJournalEntry(
+      {
+        referenceType: params.referenceType,
+        referenceId: params.referenceId,
+        idempotencyKey: params.idempotencyKey,
+        description: params.description,
+        currency: params.currency,
+        lines: [
+          {
+            accountId: params.debitAccountId,
+            accountType: params.debitAccountType,
+            direction: LedgerEntryDirection.DEBIT,
+            amountMinorUnits: params.amountMinorUnits,
+          },
+          {
+            accountId: params.creditAccountId,
+            accountType: params.creditAccountType,
+            direction: LedgerEntryDirection.CREDIT,
+            amountMinorUnits: params.amountMinorUnits,
+          },
+        ],
+      },
+      tx,
+    );
+  }
 }
 
 export const ledgerService = new LedgerService();

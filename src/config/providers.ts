@@ -3,7 +3,11 @@ import {
   DisabledDocumentVerificationProvider,
   type DocumentVerificationProvider,
 } from '../providers/document-verification/document-verification.provider.js';
-import { DisabledEmailProvider, type EmailProvider } from '../providers/email/email.provider.js';
+import {
+  DisabledEmailProvider,
+  ResendEmailProvider,
+  type EmailProvider,
+} from '../providers/email/email.provider.js';
 import { DisabledMapsProvider, type MapsProvider } from '../providers/maps/maps.provider.js';
 import {
   DevMockMapsProvider,
@@ -11,7 +15,10 @@ import {
   MapboxMapsProvider,
 } from '../providers/maps/routing-providers.js';
 import {
+  ApnsPushProvider,
+  CompositePushNotificationProvider,
   DisabledNotificationProvider,
+  FcmPushProvider,
   type NotificationProvider,
 } from '../providers/notifications/notification.provider.js';
 import {
@@ -40,9 +47,58 @@ export function createEmailProvider(): EmailProvider {
   if (env.EMAIL_PROVIDER === 'disabled') {
     return new DisabledEmailProvider();
   }
+  if (env.EMAIL_PROVIDER === 'resend') {
+    if (!env.EMAIL_API_KEY || !env.EMAIL_FROM) {
+      throw new Error('EMAIL_API_KEY and EMAIL_FROM are required when EMAIL_PROVIDER=resend');
+    }
+    return new ResendEmailProvider(env.EMAIL_API_KEY, env.EMAIL_FROM);
+  }
   throw new Error(
-    `Email provider "${env.EMAIL_PROVIDER}" transport adapter is not yet configured; configure EMAIL_PROVIDER=disabled until SMTP/Resend/SES transport is added`,
+    `Email provider "${env.EMAIL_PROVIDER}" transport adapter is not yet configured; configure EMAIL_PROVIDER=resend or disabled`,
   );
+}
+
+export function createNotificationProvider(): NotificationProvider {
+  const fcm =
+    (env.PUSH_PROVIDER === 'fcm' || env.PUSH_PROVIDER === 'hybrid') &&
+    env.FCM_PROJECT_ID &&
+    env.FCM_CLIENT_EMAIL &&
+    env.FCM_PRIVATE_KEY
+      ? new FcmPushProvider({
+          projectId: env.FCM_PROJECT_ID,
+          clientEmail: env.FCM_CLIENT_EMAIL,
+          privateKey: env.FCM_PRIVATE_KEY,
+        })
+      : undefined;
+
+  const apns =
+    (env.PUSH_PROVIDER === 'apns' || env.PUSH_PROVIDER === 'hybrid') &&
+    env.APNS_KEY_ID &&
+    env.APNS_TEAM_ID &&
+    env.APNS_BUNDLE_ID &&
+    env.APNS_PRIVATE_KEY
+      ? new ApnsPushProvider({
+          keyId: env.APNS_KEY_ID,
+          teamId: env.APNS_TEAM_ID,
+          bundleId: env.APNS_BUNDLE_ID,
+          privateKey: env.APNS_PRIVATE_KEY,
+          useSandbox: env.APNS_USE_SANDBOX,
+        })
+      : undefined;
+
+  if (env.PUSH_PROVIDER === 'fcm' && fcm) {
+    return fcm;
+  }
+  if (env.PUSH_PROVIDER === 'apns' && apns) {
+    return apns;
+  }
+  if (env.PUSH_PROVIDER === 'hybrid' && (fcm || apns)) {
+    return new CompositePushNotificationProvider({
+      ...(fcm ? { fcm } : {}),
+      ...(apns ? { apns } : {}),
+    });
+  }
+  return new DisabledNotificationProvider();
 }
 
 export function createMapsProvider(): MapsProvider {
@@ -101,13 +157,14 @@ export function createProviderRegistry(): ProviderRegistry {
     maps: createMapsProvider(),
     documentVerification: new DisabledDocumentVerificationProvider(),
     storage: createStorageProvider(),
-    notifications: new DisabledNotificationProvider(),
+    notifications: createNotificationProvider(),
   };
 }
 
 export const providerStatusSummary = {
   sms: env.SMS_PROVIDER,
   email: env.EMAIL_PROVIDER,
+  push: env.PUSH_PROVIDER,
   storage: env.STORAGE_PROVIDER,
   maps: env.MAPS_PROVIDER,
   payments: env.PAYMENT_PROVIDER,

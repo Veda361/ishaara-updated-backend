@@ -1,6 +1,7 @@
 import { prisma } from '../../config/database.js';
 import { logger } from '../../config/logger.js';
 import { SosIncidentStatus } from '../../generated/prisma/enums.js';
+import { securityOperationsService } from '../../modules/security-operations/security-operations.service.js';
 import { sosService } from '../../modules/sos/sos.service.js';
 import type { SosEscalationJobPayload } from '../producers/phase5-jobs.js';
 import { QUEUE_NAMES } from '../queues/queue-names.js';
@@ -67,6 +68,7 @@ export async function registerPhase5Workers(registry: WorkerRegistry): Promise<v
     queueName: QUEUE_NAMES.DATA_RETENTION,
     processor: async () => {
       await processTrackingRetentionCleanup();
+      await securityOperationsService.runRetentionSweep({ dryRun: false });
     },
     concurrency: 1,
   });

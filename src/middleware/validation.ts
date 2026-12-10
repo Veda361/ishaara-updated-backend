@@ -58,3 +58,11 @@ export function validateRequest(schemas: RequestValidationSchemas) {
     next();
   };
 }
+
+export function getValidatedQuery<T>(res: Response, _schema?: z.ZodType<T>): T {
+  const validated = res.locals['validated'] as { query?: T } | undefined;
+  if (!validated || validated.query === undefined) {
+    throw new Error('Validated query parameters are missing from res.locals');
+  }
+  return validated.query;
+}
