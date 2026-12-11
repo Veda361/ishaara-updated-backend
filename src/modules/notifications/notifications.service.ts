@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
-import { createEmailProvider, createNotificationProvider } from '../../config/providers.js';
+import {
+  createEmailProvider,
+  createNotificationProvider,
+  resolveFcmConfig,
+} from '../../config/providers.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import {
   DevicePlatform,
@@ -270,6 +274,7 @@ export class NotificationsService {
                 userId: user.id,
                 deviceToken: token.deviceToken,
                 platform: token.platform,
+                providerName: token.providerName,
                 title: payload.title,
                 body: payload.body,
               });
@@ -320,11 +325,10 @@ export class NotificationsService {
   }) {
     const tokenHash = hashDeviceToken(params.input.deviceToken);
     const providerName =
-      params.input.platform === DevicePlatform.IOS
+      params.input.providerName ??
+      (params.input.platform === DevicePlatform.IOS && env.PUSH_PROVIDER !== 'fcm'
         ? 'apns'
-        : params.input.platform === DevicePlatform.ANDROID
-          ? 'fcm'
-          : 'web';
+        : 'fcm');
 
     const record = await prisma.$transaction(async (tx) => {
       const saved = await tx.pushDeviceToken.upsert({
@@ -463,6 +467,40 @@ export class NotificationsService {
       activePushDevicesByPlatform: Object.fromEntries(
         activeTokens.map((t) => [t.platform, t._count.id]),
       ),
+    };
+  }
+
+  getPublicWebPushConfig() {
+    let projectId = env.FCM_PROJECT_ID ?? null;
+    if (!projectId && env.FCM_SERVICE_ACCOUNT_PATH) {
+      try {
+        projectId = resolveFcmConfig()?.projectId ?? null;
+      } catch {
+        projectId = null;
+      }
+    }
+
+    const configured = Boolean(
+      env.PUSH_PROVIDER !== 'disabled' &&
+      projectId &&
+      env.FIREBASE_WEB_API_KEY &&
+      env.FIREBASE_WEB_APP_ID &&
+      env.FIREBASE_WEB_VAPID_KEY,
+    );
+
+    return {
+      configured,
+      pushProvider: env.PUSH_PROVIDER,
+      firebaseConfig: {
+        apiKey: env.FIREBASE_WEB_API_KEY ?? null,
+        authDomain: env.FIREBASE_WEB_AUTH_DOMAIN ?? null,
+        projectId,
+        storageBucket: env.FIREBASE_WEB_STORAGE_BUCKET ?? null,
+        messagingSenderId: env.FIREBASE_WEB_MESSAGING_SENDER_ID ?? null,
+        appId: env.FIREBASE_WEB_APP_ID ?? null,
+        measurementId: env.FIREBASE_WEB_MEASUREMENT_ID ?? null,
+      },
+      vapidKey: env.FIREBASE_WEB_VAPID_KEY ?? null,
     };
   }
 }

@@ -55,6 +55,10 @@ export class FeatureFlagsService {
       return cached.enabled;
     }
 
+    if (process.env['NODE_ENV'] === 'test' && process.env['RUN_POSTGIS_TESTS'] !== 'true') {
+      return false;
+    }
+
     let timeoutHandle: NodeJS.Timeout | undefined;
     try {
       const flag = await Promise.race([

@@ -92,4 +92,9 @@ export const notificationsController = {
     const analytics = await notificationsService.getDeliveryAnalytics(query.hours);
     sendSuccess(res, analytics, 'Notification delivery analytics retrieved');
   },
+
+  pushConfig: (_req: Request, res: Response): void => {
+    const config = notificationsService.getPublicWebPushConfig();
+    sendSuccess(res, config, 'Public push SDK configuration retrieved');
+  },
 };

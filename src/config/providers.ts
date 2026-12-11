@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { z } from 'zod';
 import { env } from './env.js';
 import {
   DisabledDocumentVerificationProvider,
@@ -19,6 +22,7 @@ import {
   CompositePushNotificationProvider,
   DisabledNotificationProvider,
   FcmPushProvider,
+  type FcmConfig,
   type NotificationProvider,
 } from '../providers/notifications/notification.provider.js';
 import {
@@ -58,18 +62,47 @@ export function createEmailProvider(): EmailProvider {
   );
 }
 
+const serviceAccountJsonSchema = z.object({
+  type: z.literal('service_account').optional(),
+  project_id: z.string().min(1),
+  client_email: z.string().min(1),
+  private_key: z.string().min(1),
+});
+
+export function resolveFcmConfig(overrides?: {
+  serviceAccountPath?: string;
+  projectId?: string;
+  clientEmail?: string;
+  privateKey?: string;
+}): FcmConfig | undefined {
+  const projectId = overrides?.projectId ?? env.FCM_PROJECT_ID;
+  const clientEmail = overrides?.clientEmail ?? env.FCM_CLIENT_EMAIL;
+  const privateKey = overrides?.privateKey ?? env.FCM_PRIVATE_KEY;
+
+  if (projectId && clientEmail && privateKey) {
+    return { projectId, clientEmail, privateKey };
+  }
+
+  const filePath = overrides?.serviceAccountPath ?? env.FCM_SERVICE_ACCOUNT_PATH;
+  if (!filePath) {
+    return undefined;
+  }
+
+  const resolvedPath = resolve(process.cwd(), filePath);
+  const rawJson = JSON.parse(readFileSync(resolvedPath, 'utf8')) as unknown;
+  const parsed = serviceAccountJsonSchema.parse(rawJson);
+
+  return {
+    projectId: parsed.project_id,
+    clientEmail: parsed.client_email,
+    privateKey: parsed.private_key,
+  };
+}
+
 export function createNotificationProvider(): NotificationProvider {
-  const fcm =
-    (env.PUSH_PROVIDER === 'fcm' || env.PUSH_PROVIDER === 'hybrid') &&
-    env.FCM_PROJECT_ID &&
-    env.FCM_CLIENT_EMAIL &&
-    env.FCM_PRIVATE_KEY
-      ? new FcmPushProvider({
-          projectId: env.FCM_PROJECT_ID,
-          clientEmail: env.FCM_CLIENT_EMAIL,
-          privateKey: env.FCM_PRIVATE_KEY,
-        })
-      : undefined;
+  const fcmConfig =
+    env.PUSH_PROVIDER === 'fcm' || env.PUSH_PROVIDER === 'hybrid' ? resolveFcmConfig() : undefined;
+  const fcm = fcmConfig ? new FcmPushProvider(fcmConfig) : undefined;
 
   const apns =
     (env.PUSH_PROVIDER === 'apns' || env.PUSH_PROVIDER === 'hybrid') &&

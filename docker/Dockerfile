@@ -14,7 +14,7 @@ RUN npm ci
 COPY . .
 RUN npx prisma generate
 
-EXPOSE 4000
+EXPOSE 3001
 
 CMD ["npm", "run", "dev"]
 

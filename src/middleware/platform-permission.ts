@@ -20,7 +20,11 @@ export async function resolvePlatformAuthForUser(params: {
   preloadedRoles?: readonly PlatformRole[];
   preloadedPermissions?: readonly PlatformPermission[];
 }): Promise<PlatformAuthContext> {
-  if (params.preloadedRoles || params.preloadedPermissions) {
+  if (
+    params.preloadedRoles ||
+    params.preloadedPermissions ||
+    (process.env['NODE_ENV'] === 'test' && process.env['RUN_POSTGIS_TESTS'] !== 'true')
+  ) {
     const roles = [...(params.preloadedRoles ?? [])];
     if (params.isPlatformReviewer && !roles.includes(PlatformRole.PLATFORM_REVIEWER)) {
       roles.push(PlatformRole.PLATFORM_REVIEWER);

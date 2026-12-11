@@ -160,12 +160,12 @@ npm run db:studio
 
 ## API Verification Endpoints
 
-When the server is running on port `4000`:
+When the server is running on port `3001`:
 
-- **Liveness:** `GET http://localhost:4000/health`
-- **Readiness (DB + Redis):** `GET http://localhost:4000/health/ready`
-- **OpenAPI JSON:** `GET http://localhost:4000/api/v1/openapi.json`
-- **Swagger UI:** `GET http://localhost:4000/api/v1/docs`
+- **Liveness:** `GET http://localhost:3001/health`
+- **Readiness (DB + Redis):** `GET http://localhost:3001/health/ready`
+- **OpenAPI JSON:** `GET http://localhost:3001/api/v1/openapi.json`
+- **Swagger UI:** `GET http://localhost:3001/api/v1/docs`
 
 ---
 

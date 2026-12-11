@@ -13,13 +13,13 @@ const optionalNonEmpty = z.preprocess(
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3001),
     API_PREFIX: z
       .string()
       .trim()
       .refine((val) => val.startsWith('/'), { error: 'API_PREFIX must start with /' })
       .default('/api/v1'),
-    APP_URL: z.url().default('http://localhost:4000'),
+    APP_URL: z.url().default('http://localhost:3001'),
 
     // Database
     DATABASE_URL: z
@@ -42,7 +42,7 @@ export const envSchema = z
     BETTER_AUTH_SECRET: z
       .string()
       .min(32, 'BETTER_AUTH_SECRET must be at least 32 characters long'),
-    BETTER_AUTH_URL: z.url().default('http://localhost:4000'),
+    BETTER_AUTH_URL: z.url().default('http://localhost:3001'),
     GOOGLE_CLIENT_ID: optionalNonEmpty,
     GOOGLE_CLIENT_SECRET: optionalNonEmpty,
 
@@ -76,9 +76,17 @@ export const envSchema = z
 
     // Push Notifications (Phase 6)
     PUSH_PROVIDER: z.enum(['disabled', 'fcm', 'apns', 'hybrid']).default('disabled'),
+    FCM_SERVICE_ACCOUNT_PATH: optionalNonEmpty,
     FCM_PROJECT_ID: optionalNonEmpty,
     FCM_CLIENT_EMAIL: optionalNonEmpty,
     FCM_PRIVATE_KEY: optionalNonEmpty,
+    FIREBASE_WEB_API_KEY: optionalNonEmpty,
+    FIREBASE_WEB_AUTH_DOMAIN: optionalNonEmpty,
+    FIREBASE_WEB_STORAGE_BUCKET: optionalNonEmpty,
+    FIREBASE_WEB_MESSAGING_SENDER_ID: optionalNonEmpty,
+    FIREBASE_WEB_APP_ID: optionalNonEmpty,
+    FIREBASE_WEB_MEASUREMENT_ID: optionalNonEmpty,
+    FIREBASE_WEB_VAPID_KEY: optionalNonEmpty,
     APNS_KEY_ID: optionalNonEmpty,
     APNS_TEAM_ID: optionalNonEmpty,
     APNS_BUNDLE_ID: optionalNonEmpty,
@@ -150,7 +158,7 @@ export const envSchema = z
     // CORS
     CORS_ALLOWED_ORIGINS: z
       .string()
-      .default('http://localhost:3000,http://localhost:5173,http://localhost:4000')
+      .default('http://localhost:3000,http://localhost:5173,http://localhost:3001')
       .transform((val) =>
         val
           .split(',')
@@ -257,12 +265,15 @@ export const envSchema = z
     }
 
     if (data.PUSH_PROVIDER === 'fcm' || data.PUSH_PROVIDER === 'hybrid') {
-      if (!data.FCM_PROJECT_ID || !data.FCM_CLIENT_EMAIL || !data.FCM_PRIVATE_KEY) {
+      const hasInlineFcm = Boolean(
+        data.FCM_PROJECT_ID && data.FCM_CLIENT_EMAIL && data.FCM_PRIVATE_KEY,
+      );
+      if (!hasInlineFcm && !data.FCM_SERVICE_ACCOUNT_PATH) {
         ctx.addIssue({
           code: 'custom',
           path: ['FCM_PROJECT_ID'],
           message:
-            'FCM_PROJECT_ID, FCM_CLIENT_EMAIL, and FCM_PRIVATE_KEY are required when FCM push is enabled',
+            'Either FCM_SERVICE_ACCOUNT_PATH or (FCM_PROJECT_ID, FCM_CLIENT_EMAIL, FCM_PRIVATE_KEY) is required when FCM push is enabled',
         });
       }
     }

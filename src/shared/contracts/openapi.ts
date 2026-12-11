@@ -1207,6 +1207,15 @@ openApiRegistry.registerPath({
 
 openApiRegistry.registerPath({
   method: 'get',
+  path: '/notifications/push-config',
+  tags: ['Notifications'],
+  summary: 'Get public Firebase Web SDK and VAPID push configuration (no private secrets)',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
   path: '/notifications/analytics',
   tags: ['Notifications'],
   summary: 'Get notification channel delivery analytics (platform staff)',

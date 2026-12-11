@@ -52,6 +52,9 @@ export function createNotificationsRouter(deps: NotificationsRouterDeps = {}): R
     notificationsController.revokeDeviceToken,
   );
 
+  // Public Web Push SDK Config for authenticated clients (returns non-secret Web SDK keys + VAPID key only)
+  router.get('/push-config', notificationsController.pushConfig);
+
   // Delivery Analytics (Platform Observability / Analytics only)
   router.get(
     '/analytics',

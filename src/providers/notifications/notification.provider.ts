@@ -6,6 +6,7 @@ export interface PushNotificationPayload {
   userId: string;
   deviceToken?: string;
   platform?: DevicePlatform;
+  providerName?: string;
   title: string;
   body: string;
   data?: Record<string, string>;
@@ -313,7 +314,7 @@ export class CompositePushNotificationProvider implements NotificationProvider {
   ) {}
 
   async sendPush(payload: PushNotificationPayload): Promise<PushDispatchResult> {
-    if (payload.platform === 'IOS') {
+    if (payload.platform === 'IOS' && payload.providerName !== 'fcm') {
       if (!this.providers.apns) {
         throw new Error('APNs provider is not configured for iOS push tokens');
       }

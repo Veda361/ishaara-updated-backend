@@ -23,6 +23,7 @@ export const deliveryAnalyticsQuerySchema = z.object({
 export const registerDeviceTokenSchema = z.object({
   platform: z.enum(DevicePlatform),
   deviceToken: z.string().trim().min(16).max(512),
+  providerName: z.enum(['fcm', 'apns']).optional(),
   deviceLabel: z.string().trim().min(2).max(80).optional(),
 });
 

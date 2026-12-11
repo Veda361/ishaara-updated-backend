@@ -1,12 +1,17 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { createPublicKey, createVerify, generateKeyPairSync } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   resolveEffectivePlatformPermissions,
   hasAnyPlatformPermission,
 } from '../../auth/permissions/platform-permissions.js';
+import { resolveFcmConfig } from '../../config/providers.js';
 import { PlatformRole } from '../../generated/prisma/enums.js';
 import { isValidIanaTimeZone } from '../../modules/analytics/analytics.schema.js';
 import { criticalLimitsMetadataSchema } from '../../modules/feature-flags/feature-flags.schema.js';
+import { notificationsService } from '../../modules/notifications/notifications.service.js';
 import { metricsRegistry } from '../../modules/operational-monitoring/metrics.registry.js';
 import { sanitizeSecurityMetadata } from '../../modules/security-operations/security-operations.service.js';
 import { ResendEmailProvider } from '../../providers/email/email.provider.js';
@@ -218,5 +223,78 @@ describe('Phase 6 Domain Unit Tests', () => {
     expect(summary.p95LatencyMs).toBeGreaterThan(0);
     expect(summary.activeSockets).toBe(4);
     expect(summary.webhooks.processed).toBeGreaterThanOrEqual(1);
+  });
+
+  it('loads FCM service account JSON safely and exposes public web push config without private secrets', async () => {
+    const rsa = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+
+    const tmpDir = mkdtempSync(join(tmpdir(), 'ishaara-fcm-'));
+    try {
+      const jsonPath = join(tmpDir, 'service-account.json');
+      writeFileSync(
+        jsonPath,
+        JSON.stringify({
+          type: 'service_account',
+          project_id: 'demo-proj',
+          client_email: 'fcm@demo-proj.iam.gserviceaccount.com',
+          private_key: rsa.privateKey,
+        }),
+      );
+
+      const loaded = resolveFcmConfig({ serviceAccountPath: jsonPath });
+      expect(loaded).toEqual({
+        projectId: 'demo-proj',
+        clientEmail: 'fcm@demo-proj.iam.gserviceaccount.com',
+        privateKey: rsa.privateKey,
+      });
+
+      const webCfg = notificationsService.getPublicWebPushConfig();
+      expect(webCfg).toHaveProperty('firebaseConfig');
+      expect(webCfg).toHaveProperty('vapidKey');
+      expect(JSON.stringify(webCfg)).not.toContain('private_key');
+      expect(JSON.stringify(webCfg)).not.toContain('privateKey');
+
+      // Also verify local Firebase Admin SDK service account JSON if present on developer disk
+      const localJson = join(
+        process.cwd(),
+        'ai-interview-platform-5e3c9-firebase-adminsdk-fbsvc-8048ce6891.json',
+      );
+      if (existsSync(localJson)) {
+        const cfg = resolveFcmConfig({ serviceAccountPath: localJson });
+        expect(cfg?.projectId).toBe('ai-interview-platform-5e3c9');
+        expect(cfg?.clientEmail).toContain('ai-interview-platform-5e3c9.iam.gserviceaccount.com');
+        if (!cfg) {
+          throw new Error('Expected local FCM config');
+        }
+
+        let capturedAssertion = '';
+        const verifyFetch: typeof fetch = (_url, init) => {
+          const bodyStr = typeof init?.body === 'string' ? init.body : '';
+          capturedAssertion = new URLSearchParams(bodyStr).get('assertion') ?? '';
+          return Promise.resolve(
+            new Response(JSON.stringify({ access_token: 'ok', expires_in: 3600 }), { status: 200 }),
+          );
+        };
+        const fcm = new FcmPushProvider(cfg, verifyFetch);
+        await (fcm as unknown as { getAccessToken: () => Promise<string> }).getAccessToken();
+
+        const [hdr, payload, sigB64] = capturedAssertion.split('.');
+        expect(hdr && payload && sigB64).toBeTruthy();
+        if (!hdr || !payload || !sigB64) {
+          throw new Error('Invalid JWT format signed by FcmPushProvider');
+        }
+        const rawSvc = JSON.parse(readFileSync(localJson, 'utf8')) as { private_key: string };
+        const pubKey = createPublicKey(rawSvc.private_key);
+        const verifier = createVerify('RSA-SHA256');
+        verifier.update(`${hdr}.${payload}`);
+        expect(verifier.verify(pubKey, Buffer.from(sigB64, 'base64url'))).toBe(true);
+      }
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

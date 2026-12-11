@@ -8,7 +8,7 @@ Build the multi-stage production image using the root `Dockerfile`:
 docker build -t ishaara-backend:0.1.0 .
 ```
 
-The production image runs as non-root user `node`, exposes port `4000`, and includes a `HEALTHCHECK` calling `GET /health`.
+The production image runs as non-root user `node`, exposes port `3001`, and includes a `HEALTHCHECK` calling `GET /health`.
 
 ## Mandatory Production Environment Checks
 

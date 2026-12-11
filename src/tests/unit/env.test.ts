@@ -3,13 +3,13 @@ import { parseEnv } from '../../config/env.js';
 
 const baseValidEnv: NodeJS.ProcessEnv = {
   NODE_ENV: 'development',
-  PORT: '4000',
+  PORT: '3001',
   API_PREFIX: '/api/v1',
-  APP_URL: 'http://localhost:4000',
+  APP_URL: 'http://localhost:3001',
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/ishaara_db',
   REDIS_URL: 'redis://localhost:6379',
   BETTER_AUTH_SECRET: 'a-secure-development-secret-with-more-than-32-chars',
-  BETTER_AUTH_URL: 'http://localhost:4000',
+  BETTER_AUTH_URL: 'http://localhost:3001',
   SMS_PROVIDER: 'disabled',
   LOG_LEVEL: 'info',
   CORS_ALLOWED_ORIGINS: 'http://localhost:3000,http://localhost:5173',
@@ -20,7 +20,7 @@ describe('Environment configuration validation', () => {
     const parsed = parseEnv(baseValidEnv);
 
     expect(parsed.NODE_ENV).toBe('development');
-    expect(parsed.PORT).toBe(4000);
+    expect(parsed.PORT).toBe(3001);
     expect(parsed.CORS_ALLOWED_ORIGINS).toEqual(['http://localhost:3000', 'http://localhost:5173']);
   });
 
