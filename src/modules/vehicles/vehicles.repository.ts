@@ -22,6 +22,15 @@ export interface VehiclesRepository {
   findDriverProfileIdByUserId(userId: string): Promise<string | null>;
   isDriverInAgency(driverProfileId: string, agencyId: string): Promise<boolean>;
   findById(vehicleId: string): Promise<(VehicleView & { ownerUserId: string | null }) | null>;
+  listVehicles?: (params: {
+    agencyId?: string;
+    driverProfileId?: string;
+    assignedOnly?: boolean;
+    verificationStatus?: WorkflowVerificationStatus;
+    operationalStatus?: VehicleOperationalStatus;
+    page: number;
+    limit: number;
+  }) => Promise<{ items: VehicleView[]; total: number }>;
   createVehicle(params: {
     actorUserId: string;
     agencyId: string | null;
@@ -172,6 +181,52 @@ export const prismaVehiclesRepository: VehiclesRepository = {
       include: vehicleInclude,
     });
     return row ? mapVehicleRow(row) : null;
+  },
+
+  async listVehicles(params) {
+    const where = {
+      isActive: true,
+      ...(params.agencyId ? { agencyId: params.agencyId } : {}),
+      ...(params.driverProfileId
+        ? params.assignedOnly
+          ? {
+              assignments: {
+                some: { driverProfileId: params.driverProfileId, isActive: true },
+              },
+            }
+          : {
+              OR: [
+                { ownerDriverProfileId: params.driverProfileId },
+                {
+                  assignments: {
+                    some: { driverProfileId: params.driverProfileId, isActive: true },
+                  },
+                },
+              ],
+            }
+        : {}),
+      ...(params.verificationStatus ? { verificationStatus: params.verificationStatus } : {}),
+      ...(params.operationalStatus ? { operationalStatus: params.operationalStatus } : {}),
+    };
+
+    const [rows, total] = await Promise.all([
+      prisma.vehicle.findMany({
+        where,
+        include: vehicleInclude,
+        orderBy: { createdAt: 'desc' },
+        skip: (params.page - 1) * params.limit,
+        take: params.limit,
+      }),
+      prisma.vehicle.count({ where }),
+    ]);
+
+    return {
+      items: rows.map((row) => {
+        const { ownerUserId: _omit, ...view } = mapVehicleRow(row);
+        return view;
+      }),
+      total,
+    };
   },
 
   async createVehicle(params): Promise<VehicleView> {

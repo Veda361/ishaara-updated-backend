@@ -1,5 +1,7 @@
+import type { AuthenticatedUser } from '../../auth/session.service.js';
 import { AccountStatus } from '../../generated/prisma/enums.js';
 import { enqueueEmailJob } from '../../jobs/producers/phase2-jobs.js';
+import { resolvePlatformAuthForUser } from '../../middleware/platform-permission.js';
 import { NotFoundError } from '../../shared/errors/app-error.js';
 import { prismaUsersRepository, type UsersRepository } from './users.repository.js';
 import type { UpdateMyProfileInput } from './users.schema.js';
@@ -8,20 +10,58 @@ import type { AccountStatusView, UserProfileView, UserSessionView } from './user
 export class UsersService {
   constructor(private readonly repo: UsersRepository = prismaUsersRepository) {}
 
-  async getMyProfile(userId: string): Promise<UserProfileView> {
+  private async enrichPlatformAuthorization(
+    profile: UserProfileView,
+    authUser?: Pick<
+      AuthenticatedUser,
+      'isPlatformReviewer' | 'platformRoles' | 'platformPermissions'
+    >,
+  ): Promise<UserProfileView> {
+    const isPlatformReviewer = profile.isPlatformReviewer ?? authUser?.isPlatformReviewer ?? false;
+    const platformAuth = await resolvePlatformAuthForUser({
+      userId: profile.id,
+      isPlatformReviewer,
+      ...(authUser?.platformRoles ? { preloadedRoles: authUser.platformRoles } : {}),
+      ...(authUser?.platformPermissions
+        ? { preloadedPermissions: authUser.platformPermissions }
+        : {}),
+    });
+
+    return {
+      ...profile,
+      isPlatformReviewer,
+      platformRoles: platformAuth.roles,
+      platformPermissions: Array.from(platformAuth.permissions),
+    };
+  }
+
+  async getMyProfile(
+    userId: string,
+    authUser?: Pick<
+      AuthenticatedUser,
+      'isPlatformReviewer' | 'platformRoles' | 'platformPermissions'
+    >,
+  ): Promise<UserProfileView> {
     const profile = await this.repo.findProfileById(userId);
     if (!profile) {
       throw new NotFoundError('User account not found', 'USER_NOT_FOUND');
     }
-    return profile;
+    return this.enrichPlatformAuthorization(profile, authUser);
   }
 
-  async updateMyProfile(userId: string, input: UpdateMyProfileInput): Promise<UserProfileView> {
+  async updateMyProfile(
+    userId: string,
+    input: UpdateMyProfileInput,
+    authUser?: Pick<
+      AuthenticatedUser,
+      'isPlatformReviewer' | 'platformRoles' | 'platformPermissions'
+    >,
+  ): Promise<UserProfileView> {
     const updated = await this.repo.updateSelfProfile(userId, input);
     if (!updated) {
       throw new NotFoundError('User account not found', 'USER_NOT_FOUND');
     }
-    return updated;
+    return this.enrichPlatformAuthorization(updated, authUser);
   }
 
   async getMyAccountStatus(userId: string): Promise<AccountStatusView> {

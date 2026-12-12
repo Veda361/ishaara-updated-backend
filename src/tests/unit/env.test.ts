@@ -74,4 +74,24 @@ describe('Environment configuration validation', () => {
       }),
     ).toThrow(/PAYMENT_SECRET_KEY/);
   });
+
+  it('allows mock-dev MAPS_PROVIDER in development/test and forbids it in production', () => {
+    const devParsed = parseEnv({
+      ...baseValidEnv,
+      NODE_ENV: 'development',
+      MAPS_PROVIDER: 'mock-dev',
+      MAPS_API_KEY: '',
+    });
+    expect(devParsed.MAPS_PROVIDER).toBe('mock-dev');
+    expect(devParsed.MAPS_API_KEY).toBeUndefined();
+
+    expect(() =>
+      parseEnv({
+        ...baseValidEnv,
+        NODE_ENV: 'production',
+        MAPS_PROVIDER: 'mock-dev',
+        MAPS_API_KEY: '',
+      }),
+    ).toThrow(/mock-dev MAPS_PROVIDER/);
+  });
 });

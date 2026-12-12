@@ -1,10 +1,11 @@
 import type { Request, Response } from 'express';
-import { UnauthorizedError } from '../../shared/errors/app-error.js';
+import { ForbiddenError, UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequiredParam } from '../../shared/utils/request-params.js';
 import { sendCreated, sendPaginated, sendSuccess } from '../../shared/utils/response.js';
 import type {
   CancelJourneyInput,
   CreateJourneyInput,
+  ListAgencyJourneysQuery,
   ListMyJourneysQuery,
   UpdateJourneyInput,
 } from './journey-offers.schema.js';
@@ -61,6 +62,29 @@ export class JourneyOffersController {
         totalPages: Math.max(1, Math.ceil(total / query.limit)),
       },
       'Driver journeys retrieved',
+    );
+  };
+
+  listAgencyJourneys = async (req: Request, res: Response): Promise<void> => {
+    if (!req.auth || !req.agencyContext) {
+      throw new ForbiddenError('Agency context required');
+    }
+    const validated = res.locals['validated'] as { query?: ListAgencyJourneysQuery } | undefined;
+    const query = validated?.query ?? { page: 1, limit: 20 };
+    const { items, total } = await this.service.listAgencyJourneys({
+      agencyId: req.agencyContext.agencyId,
+      query,
+    });
+    sendPaginated(
+      res,
+      items,
+      {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / query.limit)),
+      },
+      'Agency journeys retrieved',
     );
   };
 

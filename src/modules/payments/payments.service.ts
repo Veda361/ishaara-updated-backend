@@ -32,6 +32,7 @@ import { metricsRegistry } from '../operational-monitoring/metrics.registry.js';
 import { computePaymentSplit, ledgerService } from '../ledger/ledger.service.js';
 import type {
   CreatePaymentOrderBody,
+  ListMyPaymentsQuery,
   RequestRefundBody,
   VerifyPaymentBody,
 } from './payments.schema.js';
@@ -894,6 +895,38 @@ export class PaymentsService {
     return {
       ...formatPayment(payment),
       refunds: payment.refunds.map(formatRefund),
+    };
+  }
+
+  async listMyPayments(
+    actorUserId: string,
+    query: ListMyPaymentsQuery,
+  ): Promise<{
+    items: Array<PaymentTransactionDto & { refunds: RefundTransactionDto[] }>;
+    total: number;
+  }> {
+    const where: Prisma.PaymentTransactionWhereInput = {
+      passengerUserId: actorUserId,
+      ...(query.status ? { status: query.status } : {}),
+    };
+
+    const [rows, total] = await Promise.all([
+      prisma.paymentTransaction.findMany({
+        where,
+        include: { refunds: true },
+        orderBy: { createdAt: 'desc' },
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      prisma.paymentTransaction.count({ where }),
+    ]);
+
+    return {
+      items: rows.map((row) => ({
+        ...formatPayment(row),
+        refunds: row.refunds.map(formatRefund),
+      })),
+      total,
     };
   }
 

@@ -1,8 +1,10 @@
+import type { PlatformPermission } from '../../auth/permissions/platform-permissions.js';
 import type {
   AccountStatus,
   AgencyRole,
   GlobalRole,
   MembershipStatus,
+  PlatformRole,
 } from '../../generated/prisma/enums.js';
 
 export interface UserAgencyMembershipSummary {
@@ -10,6 +12,7 @@ export interface UserAgencyMembershipSummary {
   agencyName: string;
   role: AgencyRole;
   status: MembershipStatus;
+  isActive?: boolean;
 }
 
 export interface UserProfileView {
@@ -25,6 +28,9 @@ export interface UserProfileView {
   createdAt: Date;
   updatedAt: Date;
   agencyMemberships: UserAgencyMembershipSummary[];
+  isPlatformReviewer?: boolean;
+  platformRoles?: PlatformRole[];
+  platformPermissions?: PlatformPermission[];
 }
 
 export interface AccountStatusView {

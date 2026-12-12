@@ -1,9 +1,10 @@
 import type { Request, Response } from 'express';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequiredParam } from '../../shared/utils/request-params.js';
-import { sendCreated, sendSuccess } from '../../shared/utils/response.js';
+import { sendCreated, sendPaginated, sendSuccess } from '../../shared/utils/response.js';
 import type {
   AssignVehicleDriverInput,
+  ListVehiclesQuery,
   RegisterVehicleInput,
   SubmitVehicleDocumentInput,
   UnassignVehicleDriverInput,
@@ -26,6 +27,29 @@ export class VehiclesController {
       ...(req.ip ? { ipAddress: req.ip } : {}),
     });
     sendCreated(res, vehicle, 'Vehicle registered successfully');
+  };
+
+  list = async (req: Request, res: Response): Promise<void> => {
+    if (!req.auth) {
+      throw new UnauthorizedError();
+    }
+    const validated = res.locals['validated'] as { query?: ListVehiclesQuery } | undefined;
+    const query = validated?.query ?? { page: 1, limit: 20 };
+    const { items, total } = await this.service.listVehicles({
+      actorUserId: req.auth.user.id,
+      query,
+    });
+    sendPaginated(
+      res,
+      items,
+      {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / query.limit)),
+      },
+      'Vehicles retrieved successfully',
+    );
   };
 
   getById = async (req: Request, res: Response): Promise<void> => {

@@ -4,6 +4,7 @@ import { validateRequest } from '../../middleware/validation.js';
 import { paymentsController } from './payments.controller.js';
 import {
   createPaymentOrderSchema,
+  listMyPaymentsQuerySchema,
   paymentIdParamSchema,
   requestRefundSchema,
   verifyPaymentSchema,
@@ -37,6 +38,11 @@ export function createPaymentsRouter(deps: PaymentsRouterDeps = {}): Router {
     '/refunds',
     validateRequest({ body: requestRefundSchema }),
     paymentsController.requestRefund,
+  );
+  router.get(
+    '/me',
+    validateRequest({ query: listMyPaymentsQuerySchema }),
+    paymentsController.listMine,
   );
   router.get(
     '/:paymentId',

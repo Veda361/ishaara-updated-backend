@@ -65,7 +65,12 @@ export const listMyJourneysQuerySchema = paginationQuerySchema.extend({
     .optional(),
 });
 
+export const listAgencyJourneysQuerySchema = listMyJourneysQuerySchema.extend({
+  driverProfileId: z.uuid('driverProfileId must be a valid UUID').optional(),
+});
+
 export type CreateJourneyInput = z.infer<typeof createJourneySchema>;
 export type UpdateJourneyInput = z.infer<typeof updateJourneySchema>;
 export type CancelJourneyInput = z.infer<typeof cancelJourneySchema>;
 export type ListMyJourneysQuery = z.infer<typeof listMyJourneysQuerySchema>;
+export type ListAgencyJourneysQuery = z.infer<typeof listAgencyJourneysQuerySchema>;

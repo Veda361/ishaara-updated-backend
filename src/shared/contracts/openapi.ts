@@ -194,7 +194,8 @@ openApiRegistry.registerPath({
   method: 'get',
   path: '/users/me',
   tags: ['Users'],
-  summary: 'Get authenticated user profile',
+  summary:
+    'Get authenticated user profile, active agency memberships, and server-derived platform roles/permissions',
   security: authSecurity,
   responses: defaultResponses,
 });
@@ -379,6 +380,15 @@ openApiRegistry.registerPath({
   path: '/agencies/{agencyId}/members',
   tags: ['Agency Members'],
   summary: 'List agency members',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/agencies/{agencyId}/drivers',
+  tags: ['Agency Members'],
+  summary: 'List agency driver records with onboarding and approval status',
   security: authSecurity,
   responses: defaultResponses,
 });
@@ -586,6 +596,15 @@ openApiRegistry.registerPath({
 
 openApiRegistry.registerPath({
   method: 'get',
+  path: '/vehicles',
+  tags: ['Vehicles'],
+  summary: 'List vehicles scoped to authenticated driver or authorized agencyId',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
   path: '/vehicles/{vehicleId}',
   tags: ['Vehicles'],
   summary: 'Get authorized vehicle details',
@@ -658,6 +677,15 @@ openApiRegistry.registerPath({
   path: '/journeys/me',
   tags: ['Journeys'],
   summary: 'List authenticated driver journeys',
+  security: authSecurity,
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/journeys/agencies/{agencyId}',
+  tags: ['Journeys'],
+  summary: 'List agency journeys with strict tenant isolation',
   security: authSecurity,
   responses: defaultResponses,
 });
@@ -837,6 +865,15 @@ openApiRegistry.registerPath({
   summary: 'Request policy-computed refund for a cancelled paid booking',
   security: authSecurity,
   request: { body: { content: { 'application/json': { schema: requestRefundSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/payments/me',
+  tags: ['Payments'],
+  summary: 'List authenticated user payment and refund history',
+  security: authSecurity,
   responses: defaultResponses,
 });
 

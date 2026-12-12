@@ -1,9 +1,10 @@
 import type { Request, Response } from 'express';
 import { UnauthorizedError } from '../../shared/errors/app-error.js';
 import { getRequiredParam } from '../../shared/utils/request-params.js';
-import { sendCreated, sendSuccess } from '../../shared/utils/response.js';
+import { sendCreated, sendPaginated, sendSuccess } from '../../shared/utils/response.js';
 import type {
   CreatePaymentOrderBody,
+  ListMyPaymentsQuery,
   RequestRefundBody,
   VerifyPaymentBody,
 } from './payments.schema.js';
@@ -72,6 +73,24 @@ export const paymentsController = {
       res,
       result,
       result.duplicate ? 'Duplicate webhook event ignored idempotently' : 'Webhook processed',
+    );
+  },
+
+  listMine: async (req: Request, res: Response): Promise<void> => {
+    const userId = requireUserId(req);
+    const validated = res.locals['validated'] as { query?: ListMyPaymentsQuery } | undefined;
+    const query = validated?.query ?? { page: 1, limit: 20 };
+    const { items, total } = await paymentsService.listMyPayments(userId, query);
+    sendPaginated(
+      res,
+      items,
+      {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / query.limit)),
+      },
+      'User payment history retrieved',
     );
   },
 

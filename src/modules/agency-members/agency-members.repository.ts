@@ -10,10 +10,15 @@ import type {
   ReviewAgencyDriverInput,
   UpdateAgencyMembershipInput,
 } from './agency-members.schema.js';
-import type { AgencyDriverRecordView, AgencyMemberView } from './agency-members.types.js';
+import type {
+  AgencyDriverListItemView,
+  AgencyDriverRecordView,
+  AgencyMemberView,
+} from './agency-members.types.js';
 
 export interface AgencyMembersRepository {
   listByAgency(agencyId: string): Promise<AgencyMemberView[]>;
+  listDriversByAgency?: (agencyId: string) => Promise<AgencyDriverListItemView[]>;
   updateMembership(params: {
     agencyId: string;
     membershipId: string;
@@ -68,6 +73,44 @@ export const prismaAgencyMembersRepository: AgencyMembersRepository = {
       isActive: row.isActive,
       joinedAt: row.joinedAt,
       revokedAt: row.revokedAt,
+    }));
+  },
+
+  async listDriversByAgency(agencyId: string): Promise<AgencyDriverListItemView[]> {
+    const rows = await prisma.agencyDriver.findMany({
+      where: { agencyId },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        driverProfile: {
+          select: {
+            userId: true,
+            user: {
+              select: {
+                name: true,
+                email: true,
+                phoneNumber: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    return rows.map((row) => ({
+      id: row.id,
+      agencyId: row.agencyId,
+      driverProfileId: row.driverProfileId,
+      approvalStatus: row.approvalStatus,
+      onboardingStatus: row.onboardingStatus,
+      canPublishJourneys: row.canPublishJourneys,
+      isActive: row.isActive,
+      approvedAt: row.approvedAt,
+      suspendedAt: row.suspendedAt,
+      rejectionReason: row.rejectionReason,
+      userId: row.driverProfile.userId,
+      userName: row.driverProfile.user.name,
+      userEmail: row.driverProfile.user.email,
+      userPhoneNumber: row.driverProfile.user.phoneNumber,
     }));
   },
 

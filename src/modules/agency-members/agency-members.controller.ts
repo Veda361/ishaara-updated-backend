@@ -20,6 +20,14 @@ export class AgencyMembersController {
     sendSuccess(res, members, 'Agency members retrieved');
   };
 
+  listDrivers = async (req: Request, res: Response): Promise<void> => {
+    if (!req.agencyContext) {
+      throw new ForbiddenError('Agency context required');
+    }
+    const drivers = await this.service.listDrivers(req.agencyContext.agencyId);
+    sendSuccess(res, drivers, 'Agency drivers retrieved');
+  };
+
   update = async (req: Request, res: Response): Promise<void> => {
     if (!req.auth || !req.agencyContext) {
       throw new UnauthorizedError();

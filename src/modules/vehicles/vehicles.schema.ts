@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { paginationQuerySchema } from '../../shared/validators/common.schemas.js';
 
 const MAX_VEHICLE_YEAR = new Date().getUTCFullYear() + 1;
 
@@ -64,8 +65,25 @@ export const submitVehicleDocumentSchema = z
   })
   .strict();
 
+export const listVehiclesQuerySchema = paginationQuerySchema.extend({
+  agencyId: z.uuid('agencyId must be a valid UUID').optional(),
+  verificationStatus: z
+    .enum([
+      'NOT_SUBMITTED',
+      'PENDING_REVIEW',
+      'UNDER_REVIEW',
+      'APPROVED',
+      'REJECTED',
+      'RESUBMISSION_REQUIRED',
+      'SUSPENDED',
+    ])
+    .optional(),
+  operationalStatus: z.enum(['INACTIVE', 'ACTIVE', 'MAINTENANCE']).optional(),
+});
+
 export type RegisterVehicleInput = z.infer<typeof registerVehicleSchema>;
 export type UpdateVehicleInput = z.infer<typeof updateVehicleSchema>;
 export type AssignVehicleDriverInput = z.infer<typeof assignVehicleDriverSchema>;
 export type UnassignVehicleDriverInput = z.infer<typeof unassignVehicleDriverSchema>;
 export type SubmitVehicleDocumentInput = z.infer<typeof submitVehicleDocumentSchema>;
+export type ListVehiclesQuery = z.infer<typeof listVehiclesQuerySchema>;

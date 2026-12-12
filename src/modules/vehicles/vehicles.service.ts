@@ -5,6 +5,7 @@ import {
   type VehiclesRepository,
 } from './vehicles.repository.js';
 import type {
+  ListVehiclesQuery,
   RegisterVehicleInput,
   SubmitVehicleDocumentInput,
   UpdateVehicleInput,
@@ -70,6 +71,69 @@ export class VehiclesService {
       input: params.input,
       ...(params.requestId ? { requestId: params.requestId } : {}),
       ...(params.ipAddress ? { ipAddress: params.ipAddress } : {}),
+    });
+  }
+
+  async listVehicles(params: {
+    actorUserId: string;
+    query: ListVehiclesQuery;
+  }): Promise<{ items: VehicleView[]; total: number }> {
+    const listRepo = this.repo.listVehicles ?? prismaVehiclesRepository.listVehicles;
+    if (!listRepo) {
+      return { items: [], total: 0 };
+    }
+    const { verificationStatus, operationalStatus } = params.query;
+
+    if (params.query.agencyId) {
+      const member = await this.repo.isAgencyMember(params.actorUserId, params.query.agencyId);
+      if (!member) {
+        throw new ForbiddenError('You do not belong to this agency');
+      }
+
+      const isManager = await this.repo.isAgencyManagerOrOwner(
+        params.actorUserId,
+        params.query.agencyId,
+      );
+      if (isManager) {
+        return listRepo({
+          agencyId: params.query.agencyId,
+          ...(verificationStatus ? { verificationStatus } : {}),
+          ...(operationalStatus ? { operationalStatus } : {}),
+          page: params.query.page,
+          limit: params.query.limit,
+        });
+      }
+
+      const driverProfileId = await this.repo.findDriverProfileIdByUserId(params.actorUserId);
+      if (!driverProfileId) {
+        return { items: [], total: 0 };
+      }
+
+      return listRepo({
+        agencyId: params.query.agencyId,
+        driverProfileId,
+        assignedOnly: true,
+        ...(verificationStatus ? { verificationStatus } : {}),
+        ...(operationalStatus ? { operationalStatus } : {}),
+        page: params.query.page,
+        limit: params.query.limit,
+      });
+    }
+
+    const driverProfileId = await this.repo.findDriverProfileIdByUserId(params.actorUserId);
+    if (!driverProfileId) {
+      throw new ForbiddenError(
+        'Driver profile or authorized agencyId is required to list vehicles',
+        'VEHICLE_LIST_ACCESS_DENIED',
+      );
+    }
+
+    return listRepo({
+      driverProfileId,
+      ...(verificationStatus ? { verificationStatus } : {}),
+      ...(operationalStatus ? { operationalStatus } : {}),
+      page: params.query.page,
+      limit: params.query.limit,
     });
   }
 

@@ -31,3 +31,10 @@ export interface AgencyDriverRecordView {
   suspendedAt: Date | null;
   rejectionReason: string | null;
 }
+
+export interface AgencyDriverListItemView extends AgencyDriverRecordView {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userPhoneNumber: string | null;
+}

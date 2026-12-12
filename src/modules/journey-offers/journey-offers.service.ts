@@ -28,6 +28,7 @@ import {
 } from './journey-offers.repository.js';
 import type {
   CreateJourneyInput,
+  ListAgencyJourneysQuery,
   ListMyJourneysQuery,
   UpdateJourneyInput,
 } from './journey-offers.schema.js';
@@ -204,6 +205,23 @@ export class JourneyOffersService {
       page: params.query.page,
       limit: params.query.limit,
       ...(params.query.status ? { status: params.query.status } : {}),
+    });
+  }
+
+  async listAgencyJourneys(params: {
+    agencyId: string;
+    query: ListAgencyJourneysQuery;
+  }): Promise<{ items: JourneyOfferView[]; total: number }> {
+    const listAgencyRepo = this.repo.listByAgency ?? prismaJourneyOffersRepository.listByAgency;
+    if (!listAgencyRepo) {
+      return { items: [], total: 0 };
+    }
+    return listAgencyRepo({
+      agencyId: params.agencyId,
+      page: params.query.page,
+      limit: params.query.limit,
+      ...(params.query.status ? { status: params.query.status } : {}),
+      ...(params.query.driverProfileId ? { driverProfileId: params.query.driverProfileId } : {}),
     });
   }
 

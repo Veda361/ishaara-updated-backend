@@ -7,13 +7,26 @@ import type {
   ReviewAgencyDriverInput,
   UpdateAgencyMembershipInput,
 } from './agency-members.schema.js';
-import type { AgencyDriverRecordView, AgencyMemberView } from './agency-members.types.js';
+import type {
+  AgencyDriverListItemView,
+  AgencyDriverRecordView,
+  AgencyMemberView,
+} from './agency-members.types.js';
 
 export class AgencyMembersService {
   constructor(private readonly repo: AgencyMembersRepository = prismaAgencyMembersRepository) {}
 
   async listMembers(agencyId: string): Promise<AgencyMemberView[]> {
     return this.repo.listByAgency(agencyId);
+  }
+
+  async listDrivers(agencyId: string): Promise<AgencyDriverListItemView[]> {
+    const listDriversRepo =
+      this.repo.listDriversByAgency ?? prismaAgencyMembersRepository.listDriversByAgency;
+    if (!listDriversRepo) {
+      return [];
+    }
+    return listDriversRepo(agencyId);
   }
 
   async updateMember(params: {

@@ -30,6 +30,13 @@ export interface JourneyOffersRepository {
     limit: number;
     status?: JourneyStatus;
   }): Promise<{ items: JourneyOfferView[]; total: number }>;
+  listByAgency?: (params: {
+    agencyId: string;
+    page: number;
+    limit: number;
+    status?: JourneyStatus;
+    driverProfileId?: string;
+  }) => Promise<{ items: JourneyOfferView[]; total: number }>;
   createDraft(params: {
     actorUserId: string;
     driverProfileId: string;
@@ -294,6 +301,29 @@ export const prismaJourneyOffersRepository: JourneyOffersRepository = {
       prisma.journeyOffer.findMany({
         where,
         orderBy: { departureTime: 'asc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      prisma.journeyOffer.count({ where }),
+    ]);
+
+    return {
+      items: rows.map(mapJourneyOffer),
+      total,
+    };
+  },
+
+  async listByAgency({ agencyId, page, limit, status, driverProfileId }) {
+    const where = {
+      agencyId,
+      ...(status ? { status } : {}),
+      ...(driverProfileId ? { driverProfileId } : {}),
+    };
+
+    const [rows, total] = await Promise.all([
+      prisma.journeyOffer.findMany({
+        where,
+        orderBy: { departureTime: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
       }),

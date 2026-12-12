@@ -4,6 +4,7 @@ import { validateRequest } from '../../middleware/validation.js';
 import { VehiclesController } from './vehicles.controller.js';
 import {
   assignVehicleDriverSchema,
+  listVehiclesQuerySchema,
   registerVehicleSchema,
   submitVehicleDocumentSchema,
   unassignVehicleDriverSchema,
@@ -25,6 +26,8 @@ export function createVehiclesRouter(
   router.use(authenticate);
 
   router.post('/', validateRequest({ body: registerVehicleSchema }), controller.register);
+
+  router.get('/', validateRequest({ query: listVehiclesQuerySchema }), controller.list);
 
   router.get('/:vehicleId', validateRequest({ params: vehicleIdParamsSchema }), controller.getById);
 

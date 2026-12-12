@@ -12,7 +12,7 @@ export class UsersController {
     if (!req.auth) {
       throw new UnauthorizedError();
     }
-    const profile = await this.service.getMyProfile(req.auth.user.id);
+    const profile = await this.service.getMyProfile(req.auth.user.id, req.auth.user);
     sendSuccess(res, profile, 'User profile retrieved');
   };
 
@@ -21,7 +21,7 @@ export class UsersController {
       throw new UnauthorizedError();
     }
     const input = req.body as UpdateMyProfileInput;
-    const updated = await this.service.updateMyProfile(req.auth.user.id, input);
+    const updated = await this.service.updateMyProfile(req.auth.user.id, input, req.auth.user);
     sendSuccess(res, updated, 'User profile updated');
   };
 

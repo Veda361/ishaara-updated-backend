@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { uuidSchema } from '../../shared/validators/common.schemas.js';
+import { PaymentStatus } from '../../generated/prisma/enums.js';
+import { paginationQuerySchema, uuidSchema } from '../../shared/validators/common.schemas.js';
 
 export const paymentIdParamSchema = z.object({
   paymentId: uuidSchema,
@@ -37,6 +38,11 @@ export const requestRefundSchema = z.object({
     .regex(/^[a-zA-Z0-9._:-]+$/, 'idempotencyKey contains unsupported characters'),
 });
 
+export const listMyPaymentsQuerySchema = paginationQuerySchema.extend({
+  status: z.enum(PaymentStatus).optional(),
+});
+
 export type CreatePaymentOrderBody = z.infer<typeof createPaymentOrderSchema>;
 export type VerifyPaymentBody = z.infer<typeof verifyPaymentSchema>;
 export type RequestRefundBody = z.infer<typeof requestRefundSchema>;
+export type ListMyPaymentsQuery = z.infer<typeof listMyPaymentsQuerySchema>;

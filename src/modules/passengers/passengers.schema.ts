@@ -11,6 +11,8 @@ export const upsertPassengerProfileSchema = z
         preferredLanguage: z.string().trim().min(2).max(10).optional(),
         seatPreference: z.enum(['ANY', 'WINDOW', 'FRONT']).optional(),
         smsAlertsEnabled: z.boolean().optional(),
+        campus: z.string().trim().min(2).max(120).optional(),
+        studentId: z.string().trim().min(2).max(50).optional(),
       })
       .strict()
       .optional(),

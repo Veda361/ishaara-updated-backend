@@ -35,6 +35,13 @@ export function createAgencyMembersRouter(
     controller.list,
   );
 
+  router.get(
+    '/:agencyId/drivers',
+    validateRequest({ params: agencyIdParamsSchema }),
+    requireAgency([AGENCY_ROLES.AGENCY_OWNER, AGENCY_ROLES.AGENCY_MANAGER]),
+    controller.listDrivers,
+  );
+
   router.patch(
     '/:agencyId/members/:membershipId',
     validateRequest({ params: membershipIdParamsSchema }),
