@@ -30,6 +30,7 @@ function buildSession(userId: string, isPlatformReviewer = false): SessionVerifi
       accountStatus: AccountStatus.ACTIVE,
       isActive: true,
       isPlatformReviewer,
+      platformRoles: [],
     },
     session: {
       id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',

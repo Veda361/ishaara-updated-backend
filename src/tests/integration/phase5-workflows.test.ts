@@ -46,6 +46,7 @@ function makeApp(actorId: string, isPlatformReviewer = false) {
       accountStatus: AccountStatus.ACTIVE,
       isActive: true,
       isPlatformReviewer,
+      platformRoles: [],
     },
     session: {
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',

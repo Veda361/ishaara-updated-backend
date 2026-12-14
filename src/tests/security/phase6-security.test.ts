@@ -29,6 +29,7 @@ function makeSessionResolver(): SessionResolver {
           accountStatus: ACCOUNT_STATUSES.ACTIVE,
           isActive: true,
           isPlatformReviewer: false,
+          platformRoles: [],
         },
         session: {
           id: 's1',
