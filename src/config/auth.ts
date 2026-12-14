@@ -6,7 +6,12 @@ export const authConfig = {
   basePath: `${env.API_PREFIX}/auth`,
   trustedOrigins: env.CORS_ALLOWED_ORIGINS,
   cookiePrefix: 'ishaara',
-  useSecureCookies: env.NODE_ENV === 'production',
+  cookieSameSite: env.AUTH_COOKIE_SAME_SITE,
+  cookieDomain: env.AUTH_COOKIE_DOMAIN,
+  cookieCacheEnabled: env.AUTH_SESSION_COOKIE_CACHE_ENABLED,
+  useSecureCookies:
+    env.NODE_ENV === 'production' ||
+    (env.APP_URL.startsWith('https://') && env.BETTER_AUTH_URL.startsWith('https://')),
   sessionExpiresInSeconds: 60 * 60 * 24 * 7, // 7 days
   sessionUpdateAgeSeconds: 60 * 60 * 24, // refresh every 24h
   otp: {

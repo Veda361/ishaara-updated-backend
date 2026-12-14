@@ -37,10 +37,18 @@ import type {
   VerifyPaymentBody,
 } from './payments.schema.js';
 import type {
+  PaymentCheckoutConfigDto,
   PaymentTransactionDto,
   RefundTransactionDto,
   WebhookHandlingResult,
 } from './payments.types.js';
+
+function buildCheckoutConfig(providerName: string): PaymentCheckoutConfigDto {
+  return {
+    providerName,
+    publicKey: providerName === 'razorpay' ? (env.PAYMENT_PUBLIC_KEY ?? null) : null,
+  };
+}
 
 function formatPayment(record: {
   id: string;
@@ -313,7 +321,13 @@ export class PaymentsService {
           'IDEMPOTENCY_KEY_CONFLICT',
         );
       }
-      return { payment: formatPayment(existingByKey), idempotentReplay: true };
+      return {
+        payment: {
+          ...formatPayment(existingByKey),
+          checkout: buildCheckoutConfig(existingByKey.providerName),
+        },
+        idempotentReplay: true,
+      };
     }
 
     const booking = await prisma.booking.findUnique({
@@ -406,14 +420,26 @@ export class PaymentsService {
 
       await enqueuePaymentReconciliationJob({ paymentTransactionId: created.id });
 
-      return { payment: formatPayment(created), idempotentReplay: false };
+      return {
+        payment: {
+          ...formatPayment(created),
+          checkout: buildCheckoutConfig(created.providerName),
+        },
+        idempotentReplay: false,
+      };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const replay = await prisma.paymentTransaction.findUnique({
           where: { idempotencyKey: input.idempotencyKey },
         });
         if (replay && replay.passengerUserId === actor.userId) {
-          return { payment: formatPayment(replay), idempotentReplay: true };
+          return {
+            payment: {
+              ...formatPayment(replay),
+              checkout: buildCheckoutConfig(replay.providerName),
+            },
+            idempotentReplay: true,
+          };
         }
       }
       throw error;

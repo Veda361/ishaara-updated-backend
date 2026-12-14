@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import { requireAuth } from '../../middleware/authentication.js';
+import { createPaymentActionRateLimiter } from '../../middleware/rate-limit.js';
 import { validateRequest } from '../../middleware/validation.js';
 import { paymentsController } from './payments.controller.js';
 import {
@@ -27,15 +28,23 @@ export function createPaymentsRouter(deps: PaymentsRouterDeps = {}): Router {
   );
 
   router.use(authenticate);
+  const paymentActionLimiter = createPaymentActionRateLimiter();
 
   router.post(
     '/orders',
+    paymentActionLimiter,
     validateRequest({ body: createPaymentOrderSchema }),
     paymentsController.createOrder,
   );
-  router.post('/verify', validateRequest({ body: verifyPaymentSchema }), paymentsController.verify);
+  router.post(
+    '/verify',
+    paymentActionLimiter,
+    validateRequest({ body: verifyPaymentSchema }),
+    paymentsController.verify,
+  );
   router.post(
     '/refunds',
+    paymentActionLimiter,
     validateRequest({ body: requestRefundSchema }),
     paymentsController.requestRefund,
   );

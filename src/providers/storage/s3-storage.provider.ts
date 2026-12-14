@@ -130,6 +130,29 @@ export class S3CompatibleStorageProvider implements StorageProvider {
     }
   }
 
+  async readObjectHeader(key: string, maxBytes = 64): Promise<Buffer | null> {
+    const clampedEnd = Math.max(15, Math.min(maxBytes - 1, 1023));
+    try {
+      const response = await this.client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Range: `bytes=0-${clampedEnd}`,
+        }),
+      );
+      if (!response.Body) {
+        return null;
+      }
+      const bytes = await response.Body.transformToByteArray();
+      return Buffer.from(bytes);
+    } catch (error) {
+      if (isNotFoundS3Error(error)) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   async createPresignedUploadUrl(
     input: PresignedUploadRequest,
   ): Promise<{ url: string; key: string; expiresInSeconds: number }> {

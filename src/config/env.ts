@@ -10,6 +10,67 @@ const optionalNonEmpty = z.preprocess(
   z.string().min(1).optional(),
 );
 
+const booleanFromEnv = z.preprocess((val) => {
+  if (typeof val === 'string') {
+    const normalized = val.trim().toLowerCase();
+    if (normalized === 'true') {
+      return true;
+    }
+    if (normalized === 'false') {
+      return false;
+    }
+  }
+  return val;
+}, z.boolean());
+
+const optionalBooleanFromEnv = z.preprocess((val) => {
+  if (val === undefined || (typeof val === 'string' && val.trim() === '')) {
+    return undefined;
+  }
+  if (typeof val === 'string') {
+    const normalized = val.trim().toLowerCase();
+    if (normalized === 'true') {
+      return true;
+    }
+    if (normalized === 'false') {
+      return false;
+    }
+  }
+  return val;
+}, z.boolean().optional());
+
+const DEFAULT_DEV_CORS_ORIGINS =
+  'http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004';
+
+function parseUrlSafely(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+function isLoopbackOrLocalHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized.endsWith('.local') ||
+    normalized.endsWith('.localhost')
+  );
+}
+
+function isPoolerConnectionUrl(connectionString: string): boolean {
+  const parsed = parseUrlSafely(connectionString);
+  if (!parsed) {
+    return false;
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const pgbouncerFlag = parsed.searchParams.get('pgbouncer')?.toLowerCase() === 'true';
+  return hostname.includes('-pooler.') || pgbouncerFlag;
+}
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -29,6 +90,14 @@ export const envSchema = z
         error: 'DATABASE_URL must be a PostgreSQL connection URI',
       }),
     DATABASE_URL_UNPOOLED: optionalNonEmpty,
+    DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(20),
+    DB_POOL_IDLE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(30_000),
+    DB_POOL_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(5_000),
+    DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(15_000),
+    DB_QUERY_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(15_000),
+    DB_TRANSACTION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(10_000),
+    DB_TRANSACTION_MAX_WAIT_MS: z.coerce.number().int().min(500).max(30_000).default(5_000),
+    DB_LOCK_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(5_000),
 
     // Redis
     REDIS_URL: z
@@ -43,6 +112,9 @@ export const envSchema = z
       .string()
       .min(32, 'BETTER_AUTH_SECRET must be at least 32 characters long'),
     BETTER_AUTH_URL: z.url().default('http://localhost:3001'),
+    AUTH_COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+    AUTH_COOKIE_DOMAIN: optionalNonEmpty,
+    AUTH_SESSION_COOKIE_CACHE_ENABLED: booleanFromEnv.default(false),
     GOOGLE_CLIENT_ID: optionalNonEmpty,
     GOOGLE_CLIENT_SECRET: optionalNonEmpty,
 
@@ -91,14 +163,7 @@ export const envSchema = z
     APNS_TEAM_ID: optionalNonEmpty,
     APNS_BUNDLE_ID: optionalNonEmpty,
     APNS_PRIVATE_KEY: optionalNonEmpty,
-    APNS_USE_SANDBOX: z
-      .preprocess((val) => {
-        if (typeof val === 'string') {
-          return val.trim().toLowerCase() === 'true';
-        }
-        return val;
-      }, z.boolean())
-      .default(true),
+    APNS_USE_SANDBOX: booleanFromEnv.default(true),
 
     // Storage (S3-compatible / Supabase S3)
     STORAGE_PROVIDER: z.enum(['disabled', 's3', 'minio', 'supabase']).default('disabled'),
@@ -150,25 +215,135 @@ export const envSchema = z
     AUDIT_LOG_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(365),
     SECURITY_ALERT_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(180),
 
+    // Documentation Exposure (disabled by default in production unless explicitly enabled)
+    EXPOSE_API_DOCS: optionalBooleanFromEnv,
+
     // Logging
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
 
     // CORS
-    CORS_ALLOWED_ORIGINS: z
-      .string()
-      .default(
-        'http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004',
-      )
-      .transform((val) =>
-        val
-          .split(',')
-          .map((origin) => origin.trim())
-          .filter(Boolean),
-      ),
+    CORS_ALLOWED_ORIGINS: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    const resolvedOrigins = (
+      data.CORS_ALLOWED_ORIGINS !== undefined
+        ? data.CORS_ALLOWED_ORIGINS
+        : data.NODE_ENV === 'production'
+          ? ''
+          : DEFAULT_DEV_CORS_ORIGINS
+    )
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+
+    if (data.NODE_ENV === 'production') {
+      const appUrl = parseUrlSafely(data.APP_URL);
+      if (!appUrl || appUrl.protocol !== 'https:') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['APP_URL'],
+          message: 'APP_URL must use https:// in production',
+        });
+      } else if (isLoopbackOrLocalHostname(appUrl.hostname)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['APP_URL'],
+          message: 'APP_URL must not target localhost or loopback hosts in production',
+        });
+      }
+
+      const authUrl = parseUrlSafely(data.BETTER_AUTH_URL);
+      if (!authUrl || authUrl.protocol !== 'https:') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BETTER_AUTH_URL'],
+          message: 'BETTER_AUTH_URL must use https:// in production',
+        });
+      } else if (isLoopbackOrLocalHostname(authUrl.hostname)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BETTER_AUTH_URL'],
+          message: 'BETTER_AUTH_URL must not target localhost or loopback hosts in production',
+        });
+      }
+
+      if (resolvedOrigins.length === 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['CORS_ALLOWED_ORIGINS'],
+          message: 'CORS_ALLOWED_ORIGINS must be explicitly configured in production',
+        });
+      }
+      if (resolvedOrigins.includes('*')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['CORS_ALLOWED_ORIGINS'],
+          message: 'Wildcard (*) origin is not permitted in production CORS_ALLOWED_ORIGINS',
+        });
+      }
+      for (const origin of resolvedOrigins) {
+        if (origin === '*') {
+          continue;
+        }
+        const parsedOrigin = parseUrlSafely(origin);
+        if (!parsedOrigin || parsedOrigin.protocol !== 'https:') {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['CORS_ALLOWED_ORIGINS'],
+            message: `Production CORS origin "${origin}" must use https://`,
+          });
+        } else if (isLoopbackOrLocalHostname(parsedOrigin.hostname)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['CORS_ALLOWED_ORIGINS'],
+            message: `Production CORS origin "${origin}" must not target localhost or loopback hosts`,
+          });
+        }
+      }
+
+      if (isPoolerConnectionUrl(data.DATABASE_URL) && !data.DATABASE_URL_UNPOOLED) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['DATABASE_URL_UNPOOLED'],
+          message:
+            'DATABASE_URL_UNPOOLED is required when DATABASE_URL targets a pooled PgBouncer/Neon endpoint in production',
+        });
+      }
+
+      if (data.DATABASE_URL_UNPOOLED && isPoolerConnectionUrl(data.DATABASE_URL_UNPOOLED)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['DATABASE_URL_UNPOOLED'],
+          message:
+            'DATABASE_URL_UNPOOLED must target a direct unpooled PostgreSQL endpoint, not a pooler',
+        });
+      }
+    }
+
+    if (
+      data.AUTH_COOKIE_SAME_SITE === 'none' &&
+      data.NODE_ENV !== 'production' &&
+      !data.APP_URL.startsWith('https://')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AUTH_COOKIE_SAME_SITE'],
+        message: 'AUTH_COOKIE_SAME_SITE=none requires HTTPS APP_URL and secure cookies',
+      });
+    }
+
+    if (data.AUTH_COOKIE_DOMAIN) {
+      if (/[/:\\\s]/.test(data.AUTH_COOKIE_DOMAIN) || data.AUTH_COOKIE_DOMAIN.includes('://')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['AUTH_COOKIE_DOMAIN'],
+          message: 'AUTH_COOKIE_DOMAIN must be a valid hostname/domain without protocol or port',
+        });
+      }
+    }
+
     if (data.NODE_ENV === 'production' && data.SMS_PROVIDER === 'console-dev') {
       ctx.addIssue({
         code: 'custom',
@@ -185,14 +360,6 @@ export const envSchema = z
         code: 'custom',
         path: ['BETTER_AUTH_SECRET'],
         message: 'BETTER_AUTH_SECRET must not use the example placeholder in production',
-      });
-    }
-
-    if (data.NODE_ENV === 'production' && data.CORS_ALLOWED_ORIGINS.includes('*')) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['CORS_ALLOWED_ORIGINS'],
-        message: 'Wildcard (*) origin is not permitted in production CORS_ALLOWED_ORIGINS',
       });
     }
 
@@ -214,23 +381,6 @@ export const envSchema = z
         path: ['SMS_API_KEY'],
         message: 'SMS_API_KEY is required when SMS_PROVIDER is msg91',
       });
-    }
-
-    if (data.SMS_PROVIDER === 'twilio') {
-      if (!data.SMS_TWILIO_ACCOUNT_SID) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['SMS_TWILIO_ACCOUNT_SID'],
-          message: 'SMS_TWILIO_ACCOUNT_SID is required when SMS_PROVIDER is twilio',
-        });
-      }
-      if (!data.SMS_TWILIO_AUTH_TOKEN && !data.SMS_API_KEY) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['SMS_API_KEY'],
-          message: 'SMS_API_KEY or SMS_TWILIO_AUTH_TOKEN is required when SMS_PROVIDER is twilio',
-        });
-      }
     }
 
     if (data.SMS_PROVIDER === 'twilio') {
@@ -378,6 +528,24 @@ export const envSchema = z
         });
       }
     }
+  })
+  .transform((data) => {
+    const corsOrigins = (
+      data.CORS_ALLOWED_ORIGINS !== undefined
+        ? data.CORS_ALLOWED_ORIGINS
+        : data.NODE_ENV === 'production'
+          ? ''
+          : DEFAULT_DEV_CORS_ORIGINS
+    )
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+
+    return {
+      ...data,
+      CORS_ALLOWED_ORIGINS: corsOrigins,
+      EXPOSE_API_DOCS: data.EXPOSE_API_DOCS ?? data.NODE_ENV !== 'production',
+    };
   });
 
 export type Env = z.infer<typeof envSchema>;

@@ -1,4 +1,8 @@
-import { prisma } from '../../config/database.js';
+import {
+  databaseReliabilityConfig,
+  prisma,
+  runWithBoundedTransaction,
+} from '../../config/database.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type {
   JourneyProviderType,
@@ -73,7 +77,12 @@ export const prismaJourneyDiscoveryRepository: JourneyDiscoveryRepository = {
         ? Prisma.sql`AND j."farePerSeatMinor" <= ${query.maxFarePerSeatMinor}`
         : Prisma.empty;
 
-    const rows = await prisma.$queryRaw<RawSpatialRow[]>`
+    const spatialStatementTimeoutMs = Math.min(
+      databaseReliabilityConfig.statementTimeoutMs,
+      10_000,
+    );
+    const rows = await runWithBoundedTransaction(
+      (tx) => tx.$queryRaw<RawSpatialRow[]>`
       WITH spatial_candidates AS (
         SELECT
           j."id" AS "journeyId",
@@ -177,7 +186,12 @@ export const prismaJourneyDiscoveryRepository: JourneyDiscoveryRepository = {
         ("pickupCorridorDistanceMeters" + "dropoffCorridorDistanceMeters") ASC,
         "departureTime" ASC
       LIMIT ${candidateLimit}
-    `;
+    `,
+      {
+        timeoutMs: Math.min(databaseReliabilityConfig.transactionTimeoutMs, 10_000),
+        statementTimeoutMs: spatialStatementTimeoutMs,
+      },
+    );
 
     return rows.map((row) => ({
       ...row,

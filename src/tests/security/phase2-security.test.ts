@@ -61,6 +61,7 @@ function buildSession(
       accountStatus: AccountStatus.ACTIVE,
       isActive: true,
       isPlatformReviewer: false,
+      platformRoles: [],
       ...overrides,
     },
     session: {

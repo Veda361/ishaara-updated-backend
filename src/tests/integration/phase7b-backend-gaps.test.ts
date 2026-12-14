@@ -58,6 +58,7 @@ function makeSessionResolver(): SessionResolver {
       accountStatus: ACCOUNT_STATUSES.ACTIVE,
       isActive: true,
       isPlatformReviewer: false,
+      platformRoles: [],
     };
 
     if (auth === 'Bearer admin') {

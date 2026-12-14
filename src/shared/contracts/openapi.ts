@@ -833,7 +833,7 @@ openApiRegistry.registerPath({
   method: 'post',
   path: '/payments/orders',
   tags: ['Payments'],
-  summary: 'Create a payment order for an ACCEPTED booking',
+  summary: 'Create a payment order for an ACCEPTED booking with non-secret checkout configuration',
   security: authSecurity,
   request: { body: { content: { 'application/json': { schema: createPaymentOrderSchema } } } },
   responses: defaultResponses,

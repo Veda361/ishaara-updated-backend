@@ -1,5 +1,10 @@
 import type { PaymentStatus, RefundStatus } from '../../generated/prisma/enums.js';
 
+export interface PaymentCheckoutConfigDto {
+  providerName: string;
+  publicKey: string | null;
+}
+
 export interface PaymentTransactionDto {
   id: string;
   bookingId: string;
@@ -16,6 +21,7 @@ export interface PaymentTransactionDto {
   failureReason: string | null;
   createdAt: string;
   updatedAt: string;
+  checkout?: PaymentCheckoutConfigDto;
 }
 
 export interface RefundTransactionDto {

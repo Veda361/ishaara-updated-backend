@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import { createRequireAgencyContext } from '../../middleware/agency-context.js';
 import { requireAuth } from '../../middleware/authentication.js';
+import { createBookingCreateRateLimiter } from '../../middleware/rate-limit.js';
 import { validateRequest } from '../../middleware/validation.js';
 import { AGENCY_ROLES } from '../../shared/constants/roles.js';
 import { bookingsController } from './bookings.controller.js';
@@ -27,7 +28,12 @@ export function createBookingsRouter(deps: BookingsRouterDeps = {}): Router {
 
   router.use(authenticate);
 
-  router.post('/', validateRequest({ body: createBookingSchema }), bookingsController.create);
+  router.post(
+    '/',
+    createBookingCreateRateLimiter(),
+    validateRequest({ body: createBookingSchema }),
+    bookingsController.create,
+  );
   router.get(
     '/me',
     validateRequest({ query: listBookingsQuerySchema }),

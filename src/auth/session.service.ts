@@ -7,6 +7,7 @@ import {
   type GlobalRole,
 } from '../shared/constants/roles.js';
 import type { PlatformRole } from '../generated/prisma/enums.js';
+import { authConfig } from '../config/auth.js';
 import type { PlatformPermission } from './permissions/platform-permissions.js';
 import { auth } from './better-auth.js';
 
@@ -46,6 +47,7 @@ export const resolveSessionFromHeaders: SessionResolver = async (
 ): Promise<SessionVerificationResult | null> => {
   const result = await auth.api.getSession({
     headers: fromNodeHeaders(headers),
+    ...(!authConfig.cookieCacheEnabled ? { query: { disableCookieCache: true } } : {}),
   });
 
   if (!result) {

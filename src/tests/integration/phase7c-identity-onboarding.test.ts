@@ -50,6 +50,7 @@ function makeSessionResolver(): SessionResolver {
           accountStatus: ACCOUNT_STATUSES.ACTIVE,
           isActive: true,
           isPlatformReviewer: false,
+          platformRoles: [],
         },
         session: {
           id: 'sess-passenger',
@@ -73,6 +74,7 @@ function makeSessionResolver(): SessionResolver {
           accountStatus: ACCOUNT_STATUSES.ACTIVE,
           isActive: true,
           isPlatformReviewer: false,
+          platformRoles: [],
         },
         session: {
           id: 'sess-driver',
@@ -96,6 +98,7 @@ function makeSessionResolver(): SessionResolver {
           accountStatus: ACCOUNT_STATUSES.ACTIVE,
           isActive: true,
           isPlatformReviewer: false,
+          platformRoles: [],
         },
         session: {
           id: 'sess-other',

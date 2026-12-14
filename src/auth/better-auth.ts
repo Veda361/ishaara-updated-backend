@@ -54,8 +54,8 @@ export const auth = betterAuth({
     expiresIn: authConfig.sessionExpiresInSeconds,
     updateAge: authConfig.sessionUpdateAgeSeconds,
     cookieCache: {
-      enabled: true,
-      maxAge: 300,
+      enabled: authConfig.cookieCacheEnabled,
+      ...(authConfig.cookieCacheEnabled ? { maxAge: 300 } : {}),
     },
   },
   user: {
@@ -92,10 +92,19 @@ export const auth = betterAuth({
     useSecureCookies: authConfig.useSecureCookies,
     defaultCookieAttributes: {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite: authConfig.cookieSameSite,
       secure: authConfig.useSecureCookies,
       path: '/',
+      ...(authConfig.cookieDomain ? { domain: authConfig.cookieDomain } : {}),
     },
+    ...(authConfig.cookieDomain
+      ? {
+          crossSubDomainCookies: {
+            enabled: true,
+            domain: authConfig.cookieDomain,
+          },
+        }
+      : {}),
     database: {
       generateId: 'uuid',
     },

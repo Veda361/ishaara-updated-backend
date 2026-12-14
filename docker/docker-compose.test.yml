@@ -1,0 +1,20 @@
+services:
+  postgres-test:
+    image: postgis/postgis:17-3.5
+    container_name: ishaara-postgres-test
+    environment:
+      POSTGRES_USER: ishaara_test
+      POSTGRES_PASSWORD: ishaara_test_password_local
+      POSTGRES_DB: ishaara_test
+    ports:
+      - '127.0.0.1:5433:5432'
+    volumes:
+      - ishaara_test_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ishaara_test -d ishaara_test']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  ishaara_test_postgres_data:

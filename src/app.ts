@@ -12,7 +12,13 @@ import { checkRedisHealth } from './config/redis.js';
 import { createRequireAuth } from './middleware/authentication.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFoundHandler } from './middleware/not-found.js';
-import { createApiRateLimiter, createOtpRateLimiter } from './middleware/rate-limit.js';
+import { requirePlatformPermission } from './middleware/platform-permission.js';
+import {
+  createApiRateLimiter,
+  createAuthSensitiveRateLimiter,
+  createOtpRateLimiter,
+  createOtpVerifyRateLimiter,
+} from './middleware/rate-limit.js';
 import { httpLoggerMiddleware, requestContextMiddleware } from './middleware/request-context.js';
 import { createAgenciesRouter } from './modules/agencies/agencies.routes.js';
 import { createAgencyMembersRouter } from './modules/agency-members/agency-members.routes.js';
@@ -58,6 +64,8 @@ export interface AppDependencies {
   checkRedisHealth: () => Promise<DependencyHealthResult>;
   mountBetterAuth?: boolean;
   sessionResolver?: SessionResolver;
+  environment?: 'development' | 'test' | 'production';
+  exposeApiDocs?: boolean;
 }
 
 const defaultDependencies: AppDependencies = {
@@ -109,6 +117,10 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
   // Mount Better Auth BEFORE express.json() per Express 5 integration guidelines
   if (deps.mountBetterAuth) {
     app.use(`${env.API_PREFIX}/auth/phone-number/send-otp`, createOtpRateLimiter());
+    app.use(`${env.API_PREFIX}/auth/phone-number/verify`, createOtpVerifyRateLimiter());
+    const authSensitiveLimiter = createAuthSensitiveRateLimiter();
+    app.use(`${env.API_PREFIX}/auth/sign-in/*splat`, authSensitiveLimiter);
+    app.use(`${env.API_PREFIX}/auth/callback/*splat`, authSensitiveLimiter);
     app.all(`${env.API_PREFIX}/auth/*splat`, betterAuthNodeHandler);
   }
 
@@ -229,30 +241,48 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
     next();
   });
 
-  const openApiDocument = buildOpenApiDocument(`${env.APP_URL}${env.API_PREFIX}`);
+  const runtimeEnvironment = deps.environment ?? env.NODE_ENV;
+  const exposeApiDocs =
+    deps.exposeApiDocs ??
+    (deps.environment !== undefined ? runtimeEnvironment !== 'production' : env.EXPOSE_API_DOCS);
 
-  apiRouter.get('/openapi.json', (_req: Request, res: Response) => {
-    res.json(openApiDocument);
-  });
+  if (exposeApiDocs) {
+    const openApiDocument = buildOpenApiDocument(`${env.APP_URL}${env.API_PREFIX}`);
 
-  apiRouter.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
+    apiRouter.get('/openapi.json', (_req: Request, res: Response) => {
+      res.json(openApiDocument);
+    });
 
-  apiRouter.get('/system/info', (_req: Request, res: Response) => {
+    apiRouter.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
+  }
+
+  // Domain Routers
+  const authMiddleware = createRequireAuth(deps.sessionResolver);
+
+  const systemInfoHandler = (_req: Request, res: Response) => {
     sendSuccess(
       res,
       {
         service: 'ishaara-backend',
         apiPrefix: env.API_PREFIX,
-        environment: env.NODE_ENV,
+        environment: runtimeEnvironment,
         processRole: env.PROCESS_ROLE,
         providers: providerStatusSummary,
       },
       'ISHAARA API Phase 6 active',
     );
-  });
+  };
 
-  // Domain Routers
-  const authMiddleware = createRequireAuth(deps.sessionResolver);
+  if (runtimeEnvironment === 'production') {
+    apiRouter.get(
+      '/system/info',
+      authMiddleware,
+      requirePlatformPermission('platform:observability:read'),
+      systemInfoHandler,
+    );
+  } else {
+    apiRouter.get('/system/info', systemInfoHandler);
+  }
 
   apiRouter.use('/users', createUsersRouter({ authMiddleware }));
   apiRouter.use('/passengers', createPassengersRouter({ authMiddleware }));

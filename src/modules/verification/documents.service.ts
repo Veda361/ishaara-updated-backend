@@ -15,6 +15,8 @@ import {
 import { enqueueOrphanedDocumentCleanup } from '../../jobs/producers/phase2-jobs.js';
 import {
   buildControlledObjectKey,
+  normalizeMimeType,
+  validateFileMagicBytes,
   validateUploadMetadata,
 } from '../../providers/storage/file-validation.js';
 import type { StorageProvider } from '../../providers/storage/storage.provider.js';
@@ -328,8 +330,44 @@ export class DocumentsService {
           'OBJECT_NOT_UPLOADED',
         );
       }
+      if (metadata.contentLength <= 0) {
+        throw new BadRequestError('Uploaded file cannot be empty', [], 'EMPTY_UPLOADED_FILE');
+      }
       if (metadata.contentLength > storageConfig.maxFileSizeBytes) {
         throw new BadRequestError('Uploaded object exceeds maximum allowed file size');
+      }
+
+      const expectedMime = normalizeMimeType(found.storageObject.mimeType);
+      const uploadedMime = normalizeMimeType(metadata.contentType);
+      if (!uploadedMime || uploadedMime !== expectedMime) {
+        throw new BadRequestError(
+          `Uploaded Content-Type "${uploadedMime || 'unknown'}" does not match expected MIME type "${expectedMime}"`,
+          [],
+          'MIME_TYPE_MISMATCH',
+        );
+      }
+
+      const headerBytes = storageProvider.readObjectHeader
+        ? await storageProvider.readObjectHeader(found.storageObject.objectKey, 64)
+        : (await storageProvider.downloadObject(found.storageObject.objectKey)).body.subarray(
+            0,
+            64,
+          );
+
+      if (!headerBytes || headerBytes.length === 0) {
+        throw new BadRequestError(
+          'Unable to verify uploaded file contents in storage',
+          [],
+          'OBJECT_NOT_UPLOADED',
+        );
+      }
+
+      if (!validateFileMagicBytes(expectedMime, headerBytes)) {
+        throw new BadRequestError(
+          'Uploaded file signature does not match declared MIME type',
+          [],
+          'FILE_SIGNATURE_MISMATCH',
+        );
       }
     }
 
