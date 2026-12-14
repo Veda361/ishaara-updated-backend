@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from 'express';
 import { requireAuth } from '../../middleware/authentication.js';
 import { requirePlatformPermissionWithError } from '../../middleware/platform-permission.js';
+import { createSosTriggerRateLimiter } from '../../middleware/rate-limit.js';
 import { validateRequest } from '../../middleware/validation.js';
 import { sosController } from './sos.controller.js';
 import {
@@ -28,8 +29,9 @@ export function createSosRouter(deps: SosRouterDeps = {}): Router {
     );
 
   router.use(authenticate);
+  const sosLimiter = createSosTriggerRateLimiter();
 
-  router.post('/', validateRequest({ body: createSosSchema }), sosController.trigger);
+  router.post('/', sosLimiter, validateRequest({ body: createSosSchema }), sosController.trigger);
   router.get('/me', sosController.listMine);
   router.get(
     '/:incidentId',
@@ -43,6 +45,7 @@ export function createSosRouter(deps: SosRouterDeps = {}): Router {
   );
   router.post(
     '/:incidentId/escalate',
+    sosLimiter,
     validateRequest({ params: sosIncidentIdParamSchema, body: sosActionNotesSchema }),
     sosController.escalate,
   );

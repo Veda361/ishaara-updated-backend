@@ -39,6 +39,7 @@ export interface StorageProvider {
   deleteObject(key: string): Promise<void>;
   objectExists(key: string): Promise<boolean>;
   getObjectMetadata(key: string): Promise<ObjectMetadata | null>;
+  readObjectHeader?(key: string, maxBytes?: number): Promise<Buffer | null>;
   createPresignedUploadUrl(
     input: PresignedUploadRequest,
   ): Promise<{ url: string; key: string; expiresInSeconds: number }>;
@@ -73,6 +74,10 @@ export class DisabledStorageProvider implements StorageProvider {
   }
 
   getObjectMetadata(): Promise<ObjectMetadata | null> {
+    return Promise.reject(this.disabledError());
+  }
+
+  readObjectHeader(): Promise<Buffer | null> {
     return Promise.reject(this.disabledError());
   }
 
