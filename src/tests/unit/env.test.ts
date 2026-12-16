@@ -209,4 +209,31 @@ describe('Environment configuration validation', () => {
     expect(validNeonProd.DB_STATEMENT_TIMEOUT_MS).toBe(12000);
     expect(validNeonProd.DB_TRANSACTION_TIMEOUT_MS).toBe(10000);
   });
+
+  it('validates GOOGLE_MAPS_SERVER_API_KEY and fallback MAPS_API_KEY rules', () => {
+    const withServerKey = parseEnv({
+      ...baseValidProdEnv,
+      MAPS_API_KEY: '',
+      GOOGLE_MAPS_SERVER_API_KEY: 'test-server-key-placeholder',
+    });
+    expect(withServerKey.GOOGLE_MAPS_SERVER_API_KEY).toBe('test-server-key-placeholder');
+
+    expect(() =>
+      parseEnv({
+        ...baseValidProdEnv,
+        MAPS_PROVIDER: 'google',
+        MAPS_API_KEY: '',
+        GOOGLE_MAPS_SERVER_API_KEY: '',
+      }),
+    ).toThrow(/GOOGLE_MAPS_SERVER_API_KEY/);
+
+    expect(() =>
+      parseEnv({
+        ...baseValidProdEnv,
+        MAPS_PROVIDER: 'mapbox',
+        MAPS_API_KEY: '',
+        GOOGLE_MAPS_SERVER_API_KEY: 'server-key-only-for-google',
+      }),
+    ).toThrow(/MAPS_API_KEY/);
+  });
 });

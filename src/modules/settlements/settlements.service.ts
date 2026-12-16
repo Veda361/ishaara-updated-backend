@@ -1,11 +1,16 @@
 import { prisma } from '../../config/database.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { LedgerAccountType, SettlementStatus } from '../../generated/prisma/enums.js';
 import { enqueueSettlementProcessingJob } from '../../jobs/producers/phase4-jobs.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../../shared/errors/app-error.js';
 import { recordAuditLog } from '../../shared/utils/audit-log.js';
 import { ledgerService } from '../ledger/ledger.service.js';
 import type { PrepareAgencySettlementInput } from './settlements.schema.js';
-import type { SettlementRecordView, SettlementSummaryView } from './settlements.types.js';
+import type {
+  LedgerTransactionView,
+  SettlementRecordView,
+  SettlementSummaryView,
+} from './settlements.types.js';
 
 function mapSettlement(row: {
   id: string;
@@ -40,6 +45,128 @@ function mapSettlement(row: {
 }
 
 export class SettlementsService {
+  private async buildAccountEarningsSummary(params: {
+    account: { id: string; balanceMinorUnits: bigint; currency: string } | null;
+    settlementWhere: Prisma.SettlementRecordWhereInput;
+    page: number;
+    limit: number;
+  }): Promise<SettlementSummaryView> {
+    const [rows, groupedSettlements] = await Promise.all([
+      prisma.settlementRecord.findMany({
+        where: params.settlementWhere,
+        orderBy: { createdAt: 'desc' },
+        skip: (params.page - 1) * params.limit,
+        take: params.limit,
+      }),
+      prisma.settlementRecord.groupBy({
+        by: ['status'],
+        where: params.settlementWhere,
+        _sum: { netPayoutMinor: true },
+      }),
+    ]);
+
+    let pendingSettlementsMinor = 0n;
+    let completedSettlementsMinor = 0n;
+    for (const bucket of groupedSettlements) {
+      const amount = bucket._sum.netPayoutMinor ?? 0n;
+      if (
+        bucket.status === SettlementStatus.PENDING ||
+        bucket.status === SettlementStatus.PROCESSING
+      ) {
+        pendingSettlementsMinor += amount;
+      } else if (bucket.status === SettlementStatus.SETTLED) {
+        completedSettlementsMinor += amount;
+      }
+    }
+
+    if (!params.account) {
+      return {
+        payableBalanceMinor: '0',
+        currency: 'INR',
+        grossEarningsMinor: '0',
+        commissionMinor: '0',
+        netEarningsMinor: '0',
+        pendingSettlementsMinor: pendingSettlementsMinor.toString(),
+        completedSettlementsMinor: completedSettlementsMinor.toString(),
+        settlements: rows.map(mapSettlement),
+        transactions: [],
+      };
+    }
+
+    const accountId = params.account.id;
+    const [ledgerRows, earningsTotals] = await Promise.all([
+      prisma.ledgerEntry.findMany({
+        where: { accountId },
+        include: {
+          journalEntry: {
+            select: {
+              id: true,
+              referenceType: true,
+              referenceId: true,
+              description: true,
+              currency: true,
+              createdAt: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: (params.page - 1) * params.limit,
+        take: params.limit,
+      }),
+      prisma.$queryRaw<Array<{ netEarningsMinor: string; commissionMinor: string }>>`
+        WITH account_journals AS (
+          SELECT DISTINCT le."journalEntryId"
+          FROM "ledger_entries" le
+          INNER JOIN "ledger_journal_entries" lje ON lje."id" = le."journalEntryId"
+          WHERE le."accountId" = ${accountId}::uuid
+            AND lje."referenceType" IN ('PAYMENT_CAPTURE', 'PAYMENT_REFUND')
+        )
+        SELECT
+          COALESCE(SUM(CASE
+            WHEN le."accountId" = ${accountId}::uuid
+            THEN CASE WHEN le."direction" = 'CREDIT' THEN le."amountMinorUnits" ELSE -le."amountMinorUnits" END
+            ELSE 0
+          END), 0)::text AS "netEarningsMinor",
+          COALESCE(SUM(CASE
+            WHEN la."accountType" IN ('PLATFORM_REVENUE', 'AGENCY_PAYABLE') AND la."id" <> ${accountId}::uuid
+            THEN CASE WHEN le."direction" = 'CREDIT' THEN le."amountMinorUnits" ELSE -le."amountMinorUnits" END
+            ELSE 0
+          END), 0)::text AS "commissionMinor"
+        FROM "ledger_entries" le
+        INNER JOIN account_journals aj ON aj."journalEntryId" = le."journalEntryId"
+        INNER JOIN "ledger_accounts" la ON la."id" = le."accountId"
+      `,
+    ]);
+
+    const netEarningsMinor = BigInt(earningsTotals[0]?.netEarningsMinor ?? '0');
+    const commissionMinor = BigInt(earningsTotals[0]?.commissionMinor ?? '0');
+    const grossEarningsMinor = netEarningsMinor + commissionMinor;
+
+    const transactions: LedgerTransactionView[] = ledgerRows.map((entry) => ({
+      id: entry.id,
+      journalEntryId: entry.journalEntry.id,
+      referenceType: entry.journalEntry.referenceType,
+      referenceId: entry.journalEntry.referenceId,
+      description: entry.journalEntry.description,
+      direction: entry.direction,
+      amountMinorUnits: entry.amountMinorUnits.toString(),
+      currency: entry.journalEntry.currency,
+      createdAt: entry.createdAt,
+    }));
+
+    return {
+      payableBalanceMinor: params.account.balanceMinorUnits.toString(),
+      currency: params.account.currency,
+      grossEarningsMinor: grossEarningsMinor.toString(),
+      commissionMinor: commissionMinor.toString(),
+      netEarningsMinor: netEarningsMinor.toString(),
+      pendingSettlementsMinor: pendingSettlementsMinor.toString(),
+      completedSettlementsMinor: completedSettlementsMinor.toString(),
+      settlements: rows.map(mapSettlement),
+      transactions,
+    };
+  }
+
   async getDriverSettlements(params: {
     userId: string;
     page: number;
@@ -56,21 +183,15 @@ export class SettlementsService {
 
     const account = await prisma.ledgerAccount.findUnique({
       where: { code: `DRIVER_PAYABLE:${params.userId}:INR` },
-      select: { balanceMinorUnits: true, currency: true },
+      select: { id: true, balanceMinorUnits: true, currency: true },
     });
 
-    const rows = await prisma.settlementRecord.findMany({
-      where: { driverProfileId: driver.id },
-      orderBy: { createdAt: 'desc' },
-      skip: (params.page - 1) * params.limit,
-      take: params.limit,
+    return this.buildAccountEarningsSummary({
+      account,
+      settlementWhere: { driverProfileId: driver.id },
+      page: params.page,
+      limit: params.limit,
     });
-
-    return {
-      payableBalanceMinor: (account?.balanceMinorUnits ?? 0n).toString(),
-      currency: account?.currency ?? 'INR',
-      settlements: rows.map(mapSettlement),
-    };
   }
 
   async getAgencySettlements(params: {
@@ -80,21 +201,15 @@ export class SettlementsService {
   }): Promise<SettlementSummaryView> {
     const account = await prisma.ledgerAccount.findUnique({
       where: { code: `AGENCY_PAYABLE:${params.agencyId}:INR` },
-      select: { balanceMinorUnits: true, currency: true },
+      select: { id: true, balanceMinorUnits: true, currency: true },
     });
 
-    const rows = await prisma.settlementRecord.findMany({
-      where: { agencyId: params.agencyId },
-      orderBy: { createdAt: 'desc' },
-      skip: (params.page - 1) * params.limit,
-      take: params.limit,
+    return this.buildAccountEarningsSummary({
+      account,
+      settlementWhere: { agencyId: params.agencyId },
+      page: params.page,
+      limit: params.limit,
     });
-
-    return {
-      payableBalanceMinor: (account?.balanceMinorUnits ?? 0n).toString(),
-      currency: account?.currency ?? 'INR',
-      settlements: rows.map(mapSettlement),
-    };
   }
 
   async prepareAgencySettlement(params: {

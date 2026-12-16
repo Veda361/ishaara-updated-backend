@@ -134,15 +134,23 @@ export function createNotificationProvider(): NotificationProvider {
   return new DisabledNotificationProvider();
 }
 
+export function getGoogleMapsServerApiKey(): string | undefined {
+  return env.GOOGLE_MAPS_SERVER_API_KEY ?? env.MAPS_API_KEY;
+}
+
 export function createMapsProvider(): MapsProvider {
   switch (env.MAPS_PROVIDER) {
     case 'mock-dev':
       return new DevMockMapsProvider(env.NODE_ENV);
-    case 'google':
-      if (!env.MAPS_API_KEY) {
-        throw new Error('MAPS_API_KEY is required for Google Maps provider');
+    case 'google': {
+      const serverApiKey = getGoogleMapsServerApiKey();
+      if (!serverApiKey) {
+        throw new Error(
+          'GOOGLE_MAPS_SERVER_API_KEY (or MAPS_API_KEY) is required for Google Maps provider',
+        );
       }
-      return new GoogleMapsProvider(env.MAPS_API_KEY, env.MAPS_TIMEOUT_MS);
+      return new GoogleMapsProvider(serverApiKey, env.MAPS_TIMEOUT_MS);
+    }
     case 'mapbox':
       if (!env.MAPS_API_KEY) {
         throw new Error('MAPS_API_KEY is required for Mapbox provider');

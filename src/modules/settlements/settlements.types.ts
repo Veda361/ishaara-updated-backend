@@ -1,4 +1,4 @@
-import type { SettlementStatus } from '../../generated/prisma/enums.js';
+import type { LedgerEntryDirection, SettlementStatus } from '../../generated/prisma/enums.js';
 
 export interface SettlementRecordView {
   id: string;
@@ -16,8 +16,26 @@ export interface SettlementRecordView {
   createdAt: Date;
 }
 
+export interface LedgerTransactionView {
+  id: string;
+  journalEntryId: string;
+  referenceType: string;
+  referenceId: string;
+  description: string;
+  direction: LedgerEntryDirection;
+  amountMinorUnits: string;
+  currency: string;
+  createdAt: Date;
+}
+
 export interface SettlementSummaryView {
   payableBalanceMinor: string;
   currency: string;
+  grossEarningsMinor?: string;
+  commissionMinor?: string;
+  netEarningsMinor?: string;
+  pendingSettlementsMinor?: string;
+  completedSettlementsMinor?: string;
   settlements: SettlementRecordView[];
+  transactions?: LedgerTransactionView[];
 }

@@ -185,6 +185,7 @@ export const envSchema = z
 
     // Maps & Routing
     MAPS_PROVIDER: z.enum(['disabled', 'mock-dev', 'google', 'mapbox']).default('disabled'),
+    GOOGLE_MAPS_SERVER_API_KEY: optionalNonEmpty,
     MAPS_API_KEY: optionalNonEmpty,
     MAPS_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(5_000),
 
@@ -481,14 +482,19 @@ export const envSchema = z
       });
     }
 
-    if (
-      (data.MAPS_PROVIDER === 'google' || data.MAPS_PROVIDER === 'mapbox') &&
-      !data.MAPS_API_KEY
-    ) {
+    if (data.MAPS_PROVIDER === 'google' && !data.GOOGLE_MAPS_SERVER_API_KEY && !data.MAPS_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GOOGLE_MAPS_SERVER_API_KEY'],
+        message: 'GOOGLE_MAPS_SERVER_API_KEY (or MAPS_API_KEY) is required when MAPS_PROVIDER is google',
+      });
+    }
+
+    if (data.MAPS_PROVIDER === 'mapbox' && !data.MAPS_API_KEY) {
       ctx.addIssue({
         code: 'custom',
         path: ['MAPS_API_KEY'],
-        message: `MAPS_API_KEY is required when MAPS_PROVIDER is ${data.MAPS_PROVIDER}`,
+        message: 'MAPS_API_KEY is required when MAPS_PROVIDER is mapbox',
       });
     }
 
