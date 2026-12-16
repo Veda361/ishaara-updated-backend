@@ -768,7 +768,8 @@ openApiRegistry.registerPath({
   method: 'get',
   path: '/bookings/driver/requests',
   tags: ['Bookings'],
-  summary: 'List booking requests for the authenticated driver journeys',
+  summary:
+    'List booking requests for the authenticated driver journeys (includes privacy-safe passenger summary)',
   security: authSecurity,
   responses: defaultResponses,
 });
@@ -890,7 +891,8 @@ openApiRegistry.registerPath({
   method: 'get',
   path: '/settlements/me',
   tags: ['Settlements'],
-  summary: 'Retrieve driver ledger account balance and settlement history',
+  summary:
+    'Retrieve driver ledger balance, gross/commission/net earnings breakdown, pending/completed settlement totals, settlement records, and ledger transaction history',
   security: authSecurity,
   responses: defaultResponses,
 });

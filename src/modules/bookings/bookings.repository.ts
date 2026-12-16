@@ -3,6 +3,13 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import type { BookingStatus } from '../../generated/prisma/enums.js';
 
 export const BOOKING_DETAIL_INCLUDE = {
+  passenger: {
+    select: {
+      id: true,
+      name: true,
+      phoneNumber: true,
+    },
+  },
   journey: {
     select: {
       id: true,

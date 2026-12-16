@@ -34,12 +34,46 @@ import type { BookingActorContext, BookingSummaryDto } from './bookings.types.js
 import { calculateCancellationRefund } from './cancellation-policy.js';
 import { seatReservationService } from './seat-reservation.service.js';
 
+const CONTACT_ELIGIBLE_BOOKING_STATUSES = new Set<BookingStatus>([
+  BookingStatus.ACCEPTED,
+  BookingStatus.CONFIRMED,
+  BookingStatus.COMPLETED,
+]);
+
+function formatPassengerDisplayName(rawName: string | null | undefined): string {
+  const trimmed = (rawName ?? '').trim();
+  if (!trimmed) {
+    return 'Passenger';
+  }
+  const parts = trimmed.split(/\s+/);
+  const first = parts[0] ?? '';
+  if (parts.length <= 1) {
+    return first || 'Passenger';
+  }
+  const last = parts[parts.length - 1] ?? '';
+  const lastInitial = last.charAt(0).toUpperCase();
+  return lastInitial ? `${first} ${lastInitial}.` : first;
+}
+
+function maskPhoneNumber(rawPhone: string | null | undefined): string | null {
+  if (!rawPhone) {
+    return null;
+  }
+  const digits = rawPhone.replace(/\D/g, '');
+  if (digits.length < 4) {
+    return null;
+  }
+  const last4 = digits.slice(-4);
+  return `${'*'.repeat(Math.max(4, digits.length - 4))}${last4}`;
+}
+
 function formatBookingSummary(
   record: BookingDetailRecord,
   options: { includeHistory?: boolean } = {},
 ): BookingSummaryDto {
   const latestPayment = record.payments[0] ?? null;
   const latestRefund = record.refunds[0] ?? null;
+  const passengerUser = 'passenger' in record ? record.passenger : undefined;
 
   return {
     id: record.id,
@@ -85,6 +119,16 @@ function formatBookingSummary(
           releaseReason: record.seatReservation.releaseReason,
         }
       : null,
+    ...(passengerUser
+      ? {
+          passenger: {
+            displayName: formatPassengerDisplayName(passengerUser.name),
+            contactPhoneMasked: CONTACT_ELIGIBLE_BOOKING_STATUSES.has(record.status)
+              ? maskPhoneNumber(passengerUser.phoneNumber)
+              : null,
+          },
+        }
+      : {}),
     journey: {
       id: record.journey.id,
       originLabel: record.journey.originLabel,

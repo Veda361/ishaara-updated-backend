@@ -56,6 +56,10 @@ export interface BookingSummaryDto {
   createdAt: string;
   updatedAt: string;
   seatReservation: SeatReservationSummary | null;
+  passenger?: {
+    displayName: string;
+    contactPhoneMasked: string | null;
+  };
   journey?: {
     id: string;
     originLabel: string;

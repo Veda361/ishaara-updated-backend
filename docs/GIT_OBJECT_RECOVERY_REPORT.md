@@ -68,4 +68,3 @@ A loose Git blob object file `.git/objects/c6/4da7db35bc85759b5a0ef6e076c8a2c187
 
 - `git fsck --full` reports pre-existing unreferenced `dangling blob` objects in `.git/objects/`. These do not affect integrity or pushes and were intentionally left intact (`git gc` / `git prune` were not run).
 - `docs/GIT_OBJECT_RECOVERY_REPORT.md` is created untracked in the local working tree after pushing commit `2551932` so commit `2551932` remains exact and unaltered; you may commit and push this report on `feature/sandbox-razorpay` if desired.
-
