@@ -153,3 +153,12 @@ export function createSosTriggerRateLimiter(limitOverride?: number) {
     ...(limitOverride !== undefined ? { maxOverride: limitOverride } : {}),
   });
 }
+
+export function createMapsRateLimiter(limitOverride?: number) {
+  return createLimiter({
+    prefix: 'ishaara:rl:maps:',
+    windowMs: 60_000,
+    limit: 60,
+    ...(limitOverride !== undefined ? { maxOverride: limitOverride } : {}),
+  });
+}

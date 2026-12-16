@@ -35,6 +35,7 @@ import { featureFlagsService } from './modules/feature-flags/feature-flags.servi
 import { createFinanceOperationsRouter } from './modules/finance-operations/finance-operations.routes.js';
 import { createJourneyDiscoveryRouter } from './modules/journey-discovery/journey-discovery.routes.js';
 import { createJourneyOffersRouter } from './modules/journey-offers/journey-offers.routes.js';
+import { createMapsRouter } from './modules/maps/maps.routes.js';
 import { createMessagingRouter } from './modules/messaging/messaging.routes.js';
 import { createModerationRouter } from './modules/moderation/moderation.routes.js';
 import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
@@ -296,6 +297,7 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
   apiRouter.use('/vehicles', createVehiclesRouter({ authMiddleware }));
   apiRouter.use('/journeys', createJourneyDiscoveryRouter());
   apiRouter.use('/journeys', createJourneyOffersRouter({ authMiddleware }));
+  apiRouter.use('/maps', createMapsRouter({ authMiddleware }));
   apiRouter.use('/bookings', createBookingsRouter({ authMiddleware }));
   apiRouter.use('/payments', createPaymentsRouter({ authMiddleware }));
   apiRouter.use('/settlements', createSettlementsRouter({ authMiddleware }));

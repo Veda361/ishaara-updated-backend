@@ -27,6 +27,13 @@ import {
 } from '../../modules/payments/payments.schema.js';
 import { prepareAgencySettlementSchema } from '../../modules/settlements/settlements.schema.js';
 import {
+  geocodeSchema,
+  placeDetailsSchema,
+  placesAutocompleteSchema,
+  reverseGeocodeSchema,
+  routePreviewSchema,
+} from '../../modules/maps/maps.schema.js';
+import {
   createConversationSchema,
   reportConversationSchema,
   sendMessageSchema,
@@ -913,6 +920,57 @@ openApiRegistry.registerPath({
   summary: 'Prepare an agency settlement record inside the agency ledger account',
   security: authSecurity,
   request: { body: { content: { 'application/json': { schema: prepareAgencySettlementSchema } } } },
+  responses: defaultResponses,
+});
+
+// Maps & Location Services (Google Places API New, Geocoding API, Routes API)
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/maps/places/autocomplete',
+  tags: ['Maps'],
+  summary: 'Search place autocomplete suggestions via server-side Google Places API (New)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: placesAutocompleteSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/maps/places/details',
+  tags: ['Maps'],
+  summary: 'Resolve coordinates and formatted address for a Place ID via Google Places API (New)',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: placeDetailsSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/maps/geocode',
+  tags: ['Maps'],
+  summary: 'Convert a human-readable street address to coordinates via Google Geocoding API',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: geocodeSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/maps/reverse-geocode',
+  tags: ['Maps'],
+  summary: 'Convert coordinates to a formatted address via Google Geocoding API',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: reverseGeocodeSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'post',
+  path: '/maps/routes/preview',
+  tags: ['Maps'],
+  summary: 'Calculate road route geometry, distance, and duration via configured MapsProvider',
+  security: authSecurity,
+  request: { body: { content: { 'application/json': { schema: routePreviewSchema } } } },
   responses: defaultResponses,
 });
 
