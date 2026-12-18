@@ -1,8 +1,23 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  classifyDatabaseError,
+  normalizeNeonSslConnectionString,
+  parseSafeDatabaseTarget,
+  type DatabaseErrorCategory,
+} from './db-diagnostics.js';
 import { env } from './env.js';
 import { logger } from './logger.js';
+
+const runtimeConnectionString = normalizeNeonSslConnectionString(env.DATABASE_URL);
+const runtimeTarget = (() => {
+  try {
+    return parseSafeDatabaseTarget(runtimeConnectionString);
+  } catch {
+    return null;
+  }
+})();
 
 export const databaseReliabilityConfig = {
   poolMax: env.DB_POOL_MAX,
@@ -13,22 +28,33 @@ export const databaseReliabilityConfig = {
   transactionTimeoutMs: env.DB_TRANSACTION_TIMEOUT_MS,
   transactionMaxWaitMs: env.DB_TRANSACTION_MAX_WAIT_MS,
   lockTimeoutMs: env.DB_LOCK_TIMEOUT_MS,
+  connectMaxRetries: env.DB_CONNECT_MAX_RETRIES,
+  connectRetryBaseMs: env.DB_CONNECT_RETRY_BASE_MS,
+  startupProbeTimeoutMs: env.DB_STARTUP_PROBE_TIMEOUT_MS,
+  sslModeNormalized: runtimeTarget?.sslMode ?? null,
+  usesPooledRuntimeUrl: runtimeTarget?.isPooler ?? false,
   usesUnpooledMigrationUrl: Boolean(
     env.DATABASE_URL_UNPOOLED && env.DATABASE_URL_UNPOOLED !== env.DATABASE_URL,
   ),
 } as const;
 
 export const pgPool = new pg.Pool({
-  connectionString: env.DATABASE_URL,
+  connectionString: runtimeConnectionString,
   max: databaseReliabilityConfig.poolMax,
   idleTimeoutMillis: databaseReliabilityConfig.poolIdleTimeoutMs,
   connectionTimeoutMillis: databaseReliabilityConfig.poolConnectionTimeoutMs,
   query_timeout: databaseReliabilityConfig.queryTimeoutMs,
   statement_timeout: databaseReliabilityConfig.statementTimeoutMs,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
 });
 
 pgPool.on('error', (error: Error) => {
-  logger.error({ err: error }, 'Unexpected PostgreSQL pool error');
+  const classified = classifyDatabaseError(error);
+  logger.error(
+    { category: classified.category, message: classified.safeMessage },
+    'Unexpected PostgreSQL pool error',
+  );
 });
 
 const adapter = new PrismaPg(pgPool);
@@ -49,13 +75,29 @@ export const prisma = new PrismaClient({
 });
 
 prisma.$on('error', (event) => {
-  logger.error({ target: event.target, message: event.message }, 'Prisma client error');
+  const classified = classifyDatabaseError({ message: event.message });
+  logger.error(
+    { target: event.target, category: classified.category, message: classified.safeMessage },
+    'Prisma client error',
+  );
 });
 
 if (env.NODE_ENV === 'development') {
   prisma.$on('warn', (event) => {
     logger.warn({ target: event.target, message: event.message }, 'Prisma client warning');
   });
+}
+
+export class DatabaseConnectionError extends Error {
+  public readonly category: DatabaseErrorCategory;
+  public readonly retryable: boolean;
+
+  constructor(category: DatabaseErrorCategory, message: string, retryable: boolean) {
+    super(message);
+    this.name = 'DatabaseConnectionError';
+    this.category = category;
+    this.retryable = retryable;
+  }
 }
 
 export type PrismaTransactionClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -92,16 +134,100 @@ export interface DependencyHealthResult {
   status: 'up' | 'down';
   latencyMs?: number;
   message?: string;
+  category?: DatabaseErrorCategory;
 }
 
-export async function connectDatabase(): Promise<void> {
-  await prisma.$connect();
-  await prisma.$queryRaw`SELECT 1`;
-  logger.info('PostgreSQL connection established via Prisma');
+async function runBoundedDatabaseProbe(timeoutMs: number): Promise<void> {
+  let timeoutHandle: NodeJS.Timeout | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timeoutHandle = setTimeout(() => {
+      reject(new Error(`PostgreSQL startup probe timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+
+  try {
+    await prisma.$connect();
+    await Promise.race([prisma.$queryRaw`SELECT 1`, timeoutPromise]);
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
+}
+
+export async function connectDatabase(options?: {
+  maxRetries?: number;
+  baseDelayMs?: number;
+  probeTimeoutMs?: number;
+  sleepFn?: (ms: number) => Promise<void>;
+}): Promise<void> {
+  const maxRetries = options?.maxRetries ?? databaseReliabilityConfig.connectMaxRetries;
+  const baseDelayMs = options?.baseDelayMs ?? databaseReliabilityConfig.connectRetryBaseMs;
+  const probeTimeoutMs = options?.probeTimeoutMs ?? databaseReliabilityConfig.startupProbeTimeoutMs;
+  const sleep =
+    options?.sleepFn ??
+    ((ms: number) =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms);
+      }));
+
+  const totalAttempts = 1 + maxRetries;
+
+  for (let attempt = 1; attempt <= totalAttempts; attempt += 1) {
+    try {
+      await runBoundedDatabaseProbe(probeTimeoutMs);
+      logger.info(
+        {
+          attempt,
+          host: runtimeTarget?.hostname ?? 'unknown',
+          pooled: runtimeTarget?.isPooler ?? false,
+          sslMode: runtimeTarget?.sslMode ?? null,
+        },
+        'PostgreSQL connection established via Prisma',
+      );
+      return;
+    } catch (error) {
+      const classified = classifyDatabaseError(error);
+      const isLastAttempt = attempt >= totalAttempts || !classified.retryable;
+
+      if (isLastAttempt) {
+        logger.error(
+          {
+            attempt,
+            totalAttempts,
+            category: classified.category,
+            host: runtimeTarget?.hostname ?? 'unknown',
+            message: classified.safeMessage,
+          },
+          'PostgreSQL startup connection failed',
+        );
+        throw new DatabaseConnectionError(
+          classified.category,
+          `[${classified.category}] ${classified.safeMessage}`,
+          classified.retryable,
+        );
+      }
+
+      const expDelay = Math.min(baseDelayMs * 2 ** (attempt - 1), 10_000);
+      const jitter = Math.floor(Math.random() * Math.max(50, Math.round(expDelay * 0.25)));
+      const waitMs = expDelay + jitter;
+
+      logger.warn(
+        {
+          attempt,
+          totalAttempts,
+          retryInMs: waitMs,
+          category: classified.category,
+          host: runtimeTarget?.hostname ?? 'unknown',
+          message: classified.safeMessage,
+        },
+        'Transient PostgreSQL startup failure; retrying with bounded backoff',
+      );
+      await sleep(waitMs);
+    }
+  }
 }
 
 export async function checkDatabaseHealth(
-  timeoutMs = Math.min(databaseReliabilityConfig.queryTimeoutMs, 3_000),
+  timeoutMs = Math.min(databaseReliabilityConfig.queryTimeoutMs, 5_000),
 ): Promise<DependencyHealthResult> {
   const start = performance.now();
   let timeoutHandle: NodeJS.Timeout | undefined;
@@ -117,19 +243,34 @@ export async function checkDatabaseHealth(
       latencyMs: Math.round(performance.now() - start),
     };
   } catch (error) {
-    logger.error({ err: error }, 'PostgreSQL readiness check failed');
+    const classified = classifyDatabaseError(error);
+    logger.error(
+      { category: classified.category, message: classified.safeMessage },
+      'PostgreSQL readiness check failed',
+    );
     return {
       status: 'down',
       latencyMs: Math.round(performance.now() - start),
-      message: error instanceof Error ? error.message : 'Database connection error',
+      category: classified.category,
+      message: classified.safeMessage,
     };
   } finally {
     clearTimeout(timeoutHandle);
   }
 }
 
+let disconnectPromise: Promise<void> | null = null;
+
 export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
-  await pgPool.end();
-  logger.info('PostgreSQL connection pool closed');
+  if (disconnectPromise) {
+    return disconnectPromise;
+  }
+
+  disconnectPromise = (async () => {
+    await prisma.$disconnect();
+    await pgPool.end();
+    logger.info('PostgreSQL connection pool closed');
+  })();
+
+  return disconnectPromise;
 }

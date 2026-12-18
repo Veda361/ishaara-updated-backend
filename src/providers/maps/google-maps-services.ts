@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { logger } from '../../config/logger.js';
-import { BadRequestError, NotFoundError, ServiceUnavailableError } from '../../shared/errors/app-error.js';
+import {
+  BadRequestError,
+  NotFoundError,
+  ServiceUnavailableError,
+} from '../../shared/errors/app-error.js';
 import type { Coordinates } from '../../shared/validators/common.schemas.js';
 
 export interface PlaceAutocompleteSuggestion {
@@ -40,10 +44,7 @@ export interface GoogleLocationServices {
     radiusMeters?: number;
     regionCode?: string;
   }): Promise<PlaceAutocompleteSuggestion[]>;
-  getPlaceDetails(params: {
-    placeId: string;
-    sessionToken?: string;
-  }): Promise<PlaceDetailsResult>;
+  getPlaceDetails(params: { placeId: string; sessionToken?: string }): Promise<PlaceDetailsResult>;
   geocode(params: { address: string; regionCode?: string }): Promise<GeocodeResult>;
   reverseGeocode(coordinates: Coordinates): Promise<GeocodeResult>;
 }
@@ -250,8 +251,7 @@ export class GooglePlacesAndGeocodingProvider implements GoogleLocationServices 
       if (!pred) {
         continue;
       }
-      const primaryText =
-        pred.structuredFormat?.mainText?.text ?? pred.text?.text ?? pred.placeId;
+      const primaryText = pred.structuredFormat?.mainText?.text ?? pred.text?.text ?? pred.placeId;
       const secondaryText = pred.structuredFormat?.secondaryText?.text ?? '';
       const fullText =
         pred.text?.text ?? (secondaryText ? `${primaryText}, ${secondaryText}` : primaryText);
@@ -464,8 +464,7 @@ export class DevMockLocationServices implements GoogleLocationServices {
     const q = params.query.trim().toLowerCase();
     const matches = DEV_MOCK_PLACES.filter(
       (item) =>
-        item.primaryText.toLowerCase().includes(q) ||
-        item.secondaryText.toLowerCase().includes(q),
+        item.primaryText.toLowerCase().includes(q) || item.secondaryText.toLowerCase().includes(q),
     );
     return Promise.resolve(
       matches.map((item) => ({

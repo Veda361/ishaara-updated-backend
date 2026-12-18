@@ -2,7 +2,10 @@ import dotenv from 'dotenv';
 import { z } from 'zod';
 
 if (process.env['NODE_ENV'] !== 'test') {
-  dotenv.config({ quiet: true });
+  dotenv.config({
+    quiet: true,
+    override: process.env['NODE_ENV'] !== 'production',
+  });
 }
 
 const optionalNonEmpty = z.preprocess(
@@ -92,12 +95,15 @@ export const envSchema = z
     DATABASE_URL_UNPOOLED: optionalNonEmpty,
     DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(20),
     DB_POOL_IDLE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(30_000),
-    DB_POOL_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(5_000),
+    DB_POOL_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(15_000),
     DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(15_000),
     DB_QUERY_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(15_000),
     DB_TRANSACTION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(10_000),
     DB_TRANSACTION_MAX_WAIT_MS: z.coerce.number().int().min(500).max(30_000).default(5_000),
     DB_LOCK_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(5_000),
+    DB_CONNECT_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
+    DB_CONNECT_RETRY_BASE_MS: z.coerce.number().int().min(50).max(10_000).default(1_000),
+    DB_STARTUP_PROBE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(15_000),
 
     // Redis
     REDIS_URL: z
@@ -117,6 +123,11 @@ export const envSchema = z
     AUTH_SESSION_COOKIE_CACHE_ENABLED: booleanFromEnv.default(false),
     GOOGLE_CLIENT_ID: optionalNonEmpty,
     GOOGLE_CLIENT_SECRET: optionalNonEmpty,
+
+    // Temporary Platform Admin Password-Only Auth (development/staging only; forbidden in production)
+    PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED: booleanFromEnv.default(false),
+    PLATFORM_ADMIN_PASSWORD_HASH: optionalNonEmpty,
+    PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL: optionalNonEmpty,
 
     // OTP / SMS
     SMS_PROVIDER: z.enum(['disabled', 'console-dev', 'twilio', 'msg91']).default('disabled'),
@@ -353,6 +364,56 @@ export const envSchema = z
       });
     }
 
+    if (data.NODE_ENV === 'production' && data.PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED'],
+        message: 'PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED is strictly forbidden in production',
+      });
+    }
+
+    if (
+      data.PLATFORM_ADMIN_PASSWORD_HASH &&
+      !/^[0-9a-f]{32}:[0-9a-f]{128}$/i.test(data.PLATFORM_ADMIN_PASSWORD_HASH)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PLATFORM_ADMIN_PASSWORD_HASH'],
+        message:
+          'PLATFORM_ADMIN_PASSWORD_HASH must be a valid Better Auth scrypt hash (<32-hex-salt>:<128-hex-key>)',
+      });
+    }
+
+    if (
+      data.PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL &&
+      !z.email().safeParse(data.PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL.trim()).success
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL'],
+        message: 'PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL must be a valid email address',
+      });
+    }
+
+    if (data.PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED && data.NODE_ENV !== 'production') {
+      if (!data.PLATFORM_ADMIN_PASSWORD_HASH) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PLATFORM_ADMIN_PASSWORD_HASH'],
+          message:
+            'PLATFORM_ADMIN_PASSWORD_HASH is required when PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED is true',
+        });
+      }
+      if (!data.PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL'],
+          message:
+            'PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL is required when PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED is true',
+        });
+      }
+    }
+
     if (
       data.NODE_ENV === 'production' &&
       data.BETTER_AUTH_SECRET.includes('replace-with-secure-random-secret')
@@ -486,7 +547,17 @@ export const envSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['GOOGLE_MAPS_SERVER_API_KEY'],
-        message: 'GOOGLE_MAPS_SERVER_API_KEY (or MAPS_API_KEY) is required when MAPS_PROVIDER is google',
+        message:
+          'GOOGLE_MAPS_SERVER_API_KEY (or MAPS_API_KEY) is required when MAPS_PROVIDER is google',
+      });
+    }
+
+    if (data.MAPS_PROVIDER === 'mapbox' && !data.MAPS_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['GOOGLE_MAPS_SERVER_API_KEY'],
+        message:
+          'GOOGLE_MAPS_SERVER_API_KEY (or MAPS_API_KEY) is required when MAPS_PROVIDER is google',
       });
     }
 

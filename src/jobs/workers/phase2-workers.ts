@@ -64,6 +64,14 @@ export async function processDocumentCleanupJob(
       return { cleanedCount: 0 };
     }
 
+    const uploadedAgeMs = Date.now() - record.createdAt.getTime();
+    if (
+      record.uploadStatus === StorageUploadStatus.UPLOADED &&
+      uploadedAgeMs < 24 * 60 * 60 * 1000
+    ) {
+      return { cleanedCount: 0 };
+    }
+
     if (env.STORAGE_PROVIDER !== 'disabled') {
       const storage = createStorageProvider();
       await storage.deleteObject(record.objectKey).catch((err: unknown) => {

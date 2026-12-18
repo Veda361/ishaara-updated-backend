@@ -11,6 +11,7 @@ import {
   verificationCaseIdParamsSchema,
   verificationDecisionSchema,
   verificationReasonRequiredSchema,
+  verificationResubmissionSchema,
 } from './verification.schema.js';
 import type { VerificationService } from './verification.service.js';
 
@@ -96,7 +97,7 @@ export function createVerificationRouter(
     reviewerOnly,
     validateRequest({
       params: verificationCaseIdParamsSchema,
-      body: verificationReasonRequiredSchema,
+      body: verificationResubmissionSchema,
     }),
     controller.requestResubmission,
   );

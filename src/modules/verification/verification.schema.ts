@@ -49,7 +49,14 @@ export const verificationReasonRequiredSchema = z
   })
   .strict();
 
+export const verificationResubmissionSchema = verificationReasonRequiredSchema
+  .extend({
+    documentIds: z.array(z.uuid('documentId must be a valid UUID')).max(20).optional(),
+  })
+  .strict();
+
 export type PresignUploadInput = z.infer<typeof presignUploadSchema>;
 export type ConfirmUploadInput = z.infer<typeof confirmUploadSchema>;
 export type VerificationDecisionInput = z.infer<typeof verificationDecisionSchema>;
 export type VerificationReasonRequiredInput = z.infer<typeof verificationReasonRequiredSchema>;
+export type VerificationResubmissionInput = z.infer<typeof verificationResubmissionSchema>;

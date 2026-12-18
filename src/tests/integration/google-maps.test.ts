@@ -148,7 +148,9 @@ describe('Google Maps Platform Backend Integration & Security Tests', () => {
       longitude: 78.5685,
     });
 
-    await expect(provider.reverseGeocode({ latitude: 25.45, longitude: 78.57 })).rejects.toMatchObject({
+    await expect(
+      provider.reverseGeocode({ latitude: 25.45, longitude: 78.57 }),
+    ).rejects.toMatchObject({
       statusCode: 503,
       code: 'MAPS_QUOTA_EXCEEDED',
     });
@@ -201,7 +203,10 @@ describe('Google Maps Platform Backend Integration & Security Tests', () => {
 
     const app = express();
     app.use(express.json());
-    app.use('/api/v1/maps', createMapsRouter({ authMiddleware: makeAuthMiddleware(), service: mapsService }));
+    app.use(
+      '/api/v1/maps',
+      createMapsRouter({ authMiddleware: makeAuthMiddleware(), service: mapsService }),
+    );
     app.use(errorHandler);
 
     const unauth = await request(app)

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { prisma } from '../../config/database.js';
 import {
   DocumentOwnerType,
+  DriverCategory,
   DriverOnboardingStatus,
   StorageUploadStatus,
   VerificationStatus,
@@ -254,6 +255,23 @@ export const prismaDriversRepository: DriversRepository = {
   async submitDocument(params): Promise<DriverVerificationView> {
     const { userId, driverProfileId, input } = params;
     await prisma.$transaction(async (tx) => {
+      const driverProfile = await tx.driverProfile.findUnique({
+        where: { id: driverProfileId },
+        select: {
+          driverCategory: true,
+          agencyAssociations: {
+            where: { isActive: true },
+            orderBy: { joinedAt: 'desc' },
+            take: 1,
+            select: { agencyId: true },
+          },
+        },
+      });
+      const agencyId =
+        driverProfile !== null && driverProfile.driverCategory === DriverCategory.AGENCY
+          ? (driverProfile.agencyAssociations[0]?.agencyId ?? null)
+          : null;
+
       let verificationCase = await tx.verificationCase.findFirst({
         where: {
           ownerType: DocumentOwnerType.DRIVER,
@@ -268,9 +286,20 @@ export const prismaDriversRepository: DriversRepository = {
           data: {
             ownerType: DocumentOwnerType.DRIVER,
             driverProfileId,
+            agencyId,
             status: WorkflowVerificationStatus.PENDING_REVIEW,
             submittedByUserId: userId,
             submittedAt: now,
+          },
+        });
+
+        await tx.verificationReviewHistory.create({
+          data: {
+            verificationCaseId: verificationCase.id,
+            fromStatus: WorkflowVerificationStatus.NOT_SUBMITTED,
+            toStatus: WorkflowVerificationStatus.PENDING_REVIEW,
+            actorUserId: userId,
+            notes: 'Driver verification application submitted',
           },
         });
       } else if (
@@ -283,6 +312,7 @@ export const prismaDriversRepository: DriversRepository = {
           where: { id: verificationCase.id },
           data: {
             status: WorkflowVerificationStatus.PENDING_REVIEW,
+            ...(agencyId && !verificationCase.agencyId ? { agencyId } : {}),
             submittedByUserId: userId,
             submittedAt: now,
             rejectionReason: null,
@@ -309,6 +339,7 @@ export const prismaDriversRepository: DriversRepository = {
           verificationCaseId: verificationCase.id,
           ownerType: DocumentOwnerType.DRIVER,
           ownerUserId: userId,
+          agencyId,
           documentType: input.documentType,
           storageObjectId: input.storageObjectId,
           documentNumberHash,

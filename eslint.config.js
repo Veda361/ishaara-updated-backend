@@ -54,7 +54,13 @@ export default tseslint.config(
     },
   },
   {
-    files: ['eslint.config.js', 'vitest.config.ts', 'prisma.config.ts', 'prisma/**/*.ts'],
+    files: [
+      'eslint.config.js',
+      'vitest.config.ts',
+      'prisma.config.ts',
+      'prisma/**/*.ts',
+      'scripts/**/*.ts',
+    ],
     ...tseslint.configs.disableTypeChecked,
   },
 );
