@@ -55,7 +55,13 @@ export const verificationResubmissionSchema = verificationReasonRequiredSchema
   })
   .strict();
 
+export const listMyDocumentsQuerySchema = z.object({
+  scope: z.enum(['passengers', 'drivers', 'agencies', 'vehicles']).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
 export type PresignUploadInput = z.infer<typeof presignUploadSchema>;
+export type ListMyDocumentsQuery = z.infer<typeof listMyDocumentsQuerySchema>;
 export type ConfirmUploadInput = z.infer<typeof confirmUploadSchema>;
 export type VerificationDecisionInput = z.infer<typeof verificationDecisionSchema>;
 export type VerificationReasonRequiredInput = z.infer<typeof verificationReasonRequiredSchema>;

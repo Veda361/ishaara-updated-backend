@@ -109,6 +109,7 @@ import {
 } from '../../modules/vehicles/vehicles.schema.js';
 import {
   confirmUploadSchema,
+  listMyDocumentsQuerySchema,
   presignUploadSchema,
   verificationDecisionSchema,
   verificationReasonRequiredSchema,
@@ -512,6 +513,16 @@ openApiRegistry.registerPath({
   summary: 'Confirm private object upload completion',
   security: authSecurity,
   request: { body: { content: { 'application/json': { schema: confirmUploadSchema } } } },
+  responses: defaultResponses,
+});
+
+openApiRegistry.registerPath({
+  method: 'get',
+  path: '/documents/mine',
+  tags: ['Documents'],
+  summary: 'List confirmed storage documents owned by the authenticated user',
+  security: authSecurity,
+  request: { query: listMyDocumentsQuerySchema },
   responses: defaultResponses,
 });
 

@@ -217,6 +217,7 @@ export const envSchema = z
     // Realtime Tracking & Safety
     TRACKING_REDIS_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(600),
     TRACKING_MAX_STALE_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
+    TRACKING_MAX_ACCURACY_METERS: z.coerce.number().min(10).max(2000).default(500),
     TRACKING_HISTORY_RETENTION_DAYS: z.coerce.number().int().min(1).max(90).default(7),
     TRACKING_PERSIST_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(300).default(15),
     SOS_ESCALATION_DELAY_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),

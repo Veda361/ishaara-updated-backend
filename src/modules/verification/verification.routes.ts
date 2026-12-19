@@ -6,6 +6,7 @@ import type { DocumentsService } from './documents.service.js';
 import { VerificationController } from './verification.controller.js';
 import {
   confirmUploadSchema,
+  listMyDocumentsQuerySchema,
   presignUploadSchema,
   storageObjectIdParamsSchema,
   verificationCaseIdParamsSchema,
@@ -26,6 +27,12 @@ export function createDocumentsRouter(
   const controller = new VerificationController(options.documentsService, undefined);
 
   router.use(authenticate);
+
+  router.get(
+    '/mine',
+    validateRequest({ query: listMyDocumentsQuerySchema }),
+    controller.listMyDocuments,
+  );
 
   router.post(
     '/presign-upload',

@@ -7,6 +7,7 @@ import { sendCreated, sendSuccess } from '../../shared/utils/response.js';
 import type { DocumentsService } from './documents.service.js';
 import type {
   ConfirmUploadInput,
+  ListMyDocumentsQuery,
   PresignUploadInput,
   VerificationDecisionInput,
   VerificationReasonRequiredInput,
@@ -85,6 +86,19 @@ export class VerificationController {
       isPlatformReviewer,
     });
     sendSuccess(res, result, 'Authorized presigned download URL generated');
+  };
+
+  listMyDocuments = async (req: Request, res: Response): Promise<void> => {
+    if (!req.auth) {
+      throw new UnauthorizedError();
+    }
+    const query = req.query as unknown as ListMyDocumentsQuery;
+    const items = await this.docs.listMyUploadedDocuments({
+      userId: req.auth.user.id,
+      ...(query.scope ? { scope: query.scope } : {}),
+      limit: query.limit,
+    });
+    sendSuccess(res, items, 'Uploaded documents retrieved');
   };
 
   getCase = async (req: Request, res: Response): Promise<void> => {

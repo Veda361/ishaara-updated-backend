@@ -61,6 +61,7 @@ export function createAuthInstance(options: CreateAuthOptions = {}) {
             google: {
               clientId: authConfig.googleOAuth.clientId,
               clientSecret: authConfig.googleOAuth.clientSecret,
+              prompt: 'select_account',
             },
           },
         }

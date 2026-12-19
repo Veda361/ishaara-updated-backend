@@ -29,6 +29,7 @@ import {
 import { recordAuditLog } from '../../shared/utils/audit-log.js';
 import type { PresignUploadInput } from './verification.schema.js';
 import type {
+  OwnedStorageDocumentView,
   PresignedDownloadResult,
   PresignedUploadResult,
   StorageObjectView,
@@ -64,6 +65,11 @@ export interface DocumentsRepository {
     requestId?: string;
     ipAddress?: string;
   }): Promise<StorageObjectView>;
+  listOwnedUploadedObjects?(params: {
+    userId: string;
+    scope?: PresignUploadInput['scope'];
+    limit: number;
+  }): Promise<OwnedStorageDocumentView[]>;
   isAgencyManagerOrOwner(userId: string, agencyId: string): Promise<boolean>;
 }
 
@@ -196,6 +202,45 @@ export const prismaDocumentsRepository: DocumentsRepository = {
 
       return updated;
     });
+  },
+
+  async listOwnedUploadedObjects(params): Promise<OwnedStorageDocumentView[]> {
+    const rows = await prisma.storageObject.findMany({
+      where: {
+        ownerUserId: params.userId,
+        uploadStatus: StorageUploadStatus.UPLOADED,
+        ...(params.scope
+          ? {
+              OR: [
+                { objectKey: { startsWith: `private/${params.scope}/` } },
+                { objectKey: { startsWith: `${params.scope}/` } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: params.limit,
+      select: {
+        id: true,
+        objectKey: true,
+        mimeType: true,
+        fileExtension: true,
+        sizeBytes: true,
+        uploadStatus: true,
+        uploadedAt: true,
+        createdAt: true,
+        documentRecord: {
+          select: {
+            id: true,
+            documentType: true,
+            status: true,
+            rejectionReason: true,
+          },
+        },
+      },
+    });
+
+    return rows;
   },
 
   async isAgencyManagerOrOwner(userId: string, agencyId: string): Promise<boolean> {
@@ -430,6 +475,21 @@ export class DocumentsService {
       downloadUrl: signed.url,
       expiresInSeconds: signed.expiresInSeconds,
     };
+  }
+
+  async listMyUploadedDocuments(params: {
+    userId: string;
+    scope?: PresignUploadInput['scope'];
+    limit?: number;
+  }): Promise<OwnedStorageDocumentView[]> {
+    if (!this.repo.listOwnedUploadedObjects) {
+      return [];
+    }
+    return this.repo.listOwnedUploadedObjects({
+      userId: params.userId,
+      ...(params.scope ? { scope: params.scope } : {}),
+      limit: params.limit ?? 50,
+    });
   }
 }
 

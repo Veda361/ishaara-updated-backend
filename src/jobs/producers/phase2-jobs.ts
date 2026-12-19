@@ -37,7 +37,7 @@ export async function enqueueOrphanedDocumentCleanup(
     const queue = queueRegistry.getQueue(QUEUE_NAMES.DOCUMENT_CLEANUP);
     await queue.add('cleanup-object', payload, {
       jobId: `cleanup-${payload.storageObjectId}`,
-      delay: 30 * 60 * 1000,
+      delay: 24 * 60 * 60 * 1000,
     });
   } catch (error) {
     logger.warn(
