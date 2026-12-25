@@ -166,6 +166,38 @@ describe('Google Maps Platform Backend Integration & Security Tests', () => {
     });
   });
 
+  it('associates queriedCoordinates with reverse-geocode responses without erasing Google rooftop centroid', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: 'OK',
+          results: [
+            {
+              place_id: 'ChIJ_jhansi_pin',
+              formatted_address: 'Ekta Colony, Unnao Gate, Jhansi, UP',
+              geometry: { location: { lat: 25.4519, lng: 78.5728 } },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const provider = new GooglePlacesAndGeocodingProvider('fake-test-key-never-logged', 4000);
+    const res = await provider.reverseGeocode({
+      latitude: 25.451234,
+      longitude: 78.57189,
+    });
+
+    expect(res.formattedAddress).toBe('Ekta Colony, Unnao Gate, Jhansi, UP');
+    expect(res.queriedCoordinates).toEqual({
+      latitude: 25.451234,
+      longitude: 78.57189,
+    });
+    expect(res.latitude).toBe(25.4519);
+    expect(res.longitude).toBe(78.5728);
+  });
+
   it('classifies Routes API 403 authorization and 429 quota failures without leaking keys', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify({ error: { code: 403 } }), { status: 403 }),

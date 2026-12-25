@@ -32,6 +32,7 @@ export interface GeocodeResult {
   formattedAddress: string;
   latitude: number;
   longitude: number;
+  queriedCoordinates?: Coordinates;
   providerName: string;
   isMock: boolean;
 }
@@ -399,7 +400,14 @@ export class GooglePlacesAndGeocodingProvider implements GoogleLocationServices 
       timeoutMs: this.timeoutMs,
     });
 
-    return this.mapGeocodeResponse(raw, 'No street address found for coordinates');
+    const mapped = this.mapGeocodeResponse(raw, 'No street address found for coordinates');
+    return {
+      ...mapped,
+      queriedCoordinates: {
+        latitude: coordinates.latitude,
+        longitude: coordinates.longitude,
+      },
+    };
   }
 }
 
@@ -521,6 +529,10 @@ export class DevMockLocationServices implements GoogleLocationServices {
       formattedAddress: `Approx. ${coordinates.latitude.toFixed(4)}, ${coordinates.longitude.toFixed(4)} (mock-dev)`,
       latitude: coordinates.latitude,
       longitude: coordinates.longitude,
+      queriedCoordinates: {
+        latitude: coordinates.latitude,
+        longitude: coordinates.longitude,
+      },
       providerName: 'mock-dev',
       isMock: true,
     });
