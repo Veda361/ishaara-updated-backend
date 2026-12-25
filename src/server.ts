@@ -1,4 +1,5 @@
 import { createServer, type Server as HttpServer } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
 import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { env } from './config/env.js';
@@ -20,61 +21,165 @@ export interface RunningServer {
   shutdown(signal: string): Promise<void>;
 }
 
+async function assertPortAvailable(port: number): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const probe = createNetServer();
+    const onError = (error: NodeJS.ErrnoException) => {
+      reject(error);
+    };
+    probe.once('error', onError);
+    probe.listen(port, () => {
+      probe.off('error', onError);
+      probe.close((closeErr) => {
+        if (closeErr) {
+          reject(closeErr);
+          return;
+        }
+        resolve();
+      });
+    });
+  });
+}
+
 export async function startServer(roleOverride?: 'all' | 'api' | 'worker'): Promise<RunningServer> {
   const processRole = roleOverride ?? env.PROCESS_ROLE;
   const runHttp = processRole === 'all' || processRole === 'api';
   const runWorkers = processRole === 'all' || processRole === 'worker';
 
-  await connectDatabase();
-  await connectRedis();
-  await queueRegistry.initialize();
-
+  let dbConnected = false;
+  let redisConnected = false;
+  let queuesInitialized = false;
+  let workersRegistered = false;
   let heartbeatTimer: NodeJS.Timeout | null = null;
-
-  if (runWorkers) {
-    await registerPhase2Workers(workerRegistry);
-    await registerPhase3Workers(workerRegistry);
-    await registerPhase4Workers(workerRegistry);
-    await registerPhase5Workers(workerRegistry);
-    await registerFoundationSchedulers(queueRegistry);
-
-    await publishWorkerHeartbeat(processRole);
-    heartbeatTimer = setInterval(() => {
-      void publishWorkerHeartbeat(processRole).catch((err: unknown) => {
-        logger.warn({ err }, 'Failed to publish worker heartbeat');
-      });
-    }, env.WORKER_HEARTBEAT_INTERVAL_SECONDS * 1000);
-    heartbeatTimer.unref();
-  }
-
   let httpServer: HttpServer | undefined;
   let socketServer: SocketServerHandle | undefined;
 
-  if (runHttp) {
-    const app = createApp();
-    const srv = createServer(app);
-    httpServer = srv;
-    socketServer = await createSocketServer(srv);
+  const cleanupResources = async (): Promise<void> => {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
 
-    await new Promise<void>((resolve, reject) => {
-      srv.once('error', reject);
-      srv.listen(env.PORT, () => {
-        srv.off('error', reject);
-        resolve();
+    if (httpServer) {
+      httpServer.closeIdleConnections();
+    }
+
+    if (socketServer) {
+      await socketServer.close();
+      socketServer = undefined;
+    }
+
+    if (httpServer && httpServer.listening) {
+      const serverToClose = httpServer;
+      serverToClose.closeAllConnections();
+      await new Promise<void>((resolve, reject) => {
+        serverToClose.close((error) => {
+          if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') {
+            reject(error);
+            return;
+          }
+          resolve();
+        });
       });
-    });
+      logger.info('HTTP server closed');
+    }
 
-    logger.info(
-      {
-        port: env.PORT,
-        apiPrefix: env.API_PREFIX,
-        env: env.NODE_ENV,
-        processRole,
-      },
-      'ISHAARA backend HTTP server listening',
-    );
-  } else {
-    logger.info({ env: env.NODE_ENV, processRole }, 'ISHAARA background worker process running');
+    if (workersRegistered) {
+      await workerRegistry.close();
+      workersRegistered = false;
+    }
+    if (queuesInitialized) {
+      await queueRegistry.close();
+      queuesInitialized = false;
+    }
+    if (redisConnected) {
+      await disconnectRedis();
+      redisConnected = false;
+    }
+    if (dbConnected) {
+      await disconnectDatabase();
+      dbConnected = false;
+    }
+  };
+
+  try {
+    if (runHttp) {
+      await assertPortAvailable(env.PORT);
+    }
+
+    await connectDatabase();
+    dbConnected = true;
+
+    await connectRedis();
+    redisConnected = true;
+
+    await queueRegistry.initialize();
+    queuesInitialized = true;
+
+    if (runWorkers) {
+      workersRegistered = true;
+      await registerPhase2Workers(workerRegistry);
+      await registerPhase3Workers(workerRegistry);
+      await registerPhase4Workers(workerRegistry);
+      await registerPhase5Workers(workerRegistry);
+      await registerFoundationSchedulers(queueRegistry);
+
+      await publishWorkerHeartbeat(processRole);
+      heartbeatTimer = setInterval(() => {
+        void publishWorkerHeartbeat(processRole).catch((err: unknown) => {
+          logger.warn({ err }, 'Failed to publish worker heartbeat');
+        });
+      }, env.WORKER_HEARTBEAT_INTERVAL_SECONDS * 1000);
+      heartbeatTimer.unref();
+    }
+
+    if (runHttp) {
+      const app = createApp();
+      const srv = createServer(app);
+      httpServer = srv;
+      socketServer = await createSocketServer(srv);
+
+      await new Promise<void>((resolve, reject) => {
+        const onError = (error: NodeJS.ErrnoException) => {
+          srv.off('listening', onListening);
+          reject(error);
+        };
+        const onListening = () => {
+          srv.off('error', onError);
+          resolve();
+        };
+        srv.once('error', onError);
+        srv.once('listening', onListening);
+        srv.listen(env.PORT);
+      });
+
+      logger.info(
+        {
+          port: env.PORT,
+          apiPrefix: env.API_PREFIX,
+          env: env.NODE_ENV,
+          processRole,
+        },
+        'ISHAARA backend HTTP server listening',
+      );
+    } else {
+      logger.info({ env: env.NODE_ENV, processRole }, 'ISHAARA background worker process running');
+    }
+  } catch (error: unknown) {
+    const errCode =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : undefined;
+    if (errCode === 'EADDRINUSE') {
+      logger.error(
+        { port: env.PORT, processRole },
+        `Port ${env.PORT} is already in use. Stop the existing backend process listening on port ${env.PORT} or configure a different PORT before restarting.`,
+      );
+    }
+    await cleanupResources().catch((cleanupError: unknown) => {
+      logger.warn({ err: cleanupError }, 'Error cleaning up resources after failed startup');
+    });
+    throw error;
   }
 
   let isShuttingDown = false;
@@ -94,33 +199,7 @@ export async function startServer(roleOverride?: 'all' | 'api' | 'worker'): Prom
     forceTimer.unref();
 
     try {
-      if (heartbeatTimer) {
-        clearInterval(heartbeatTimer);
-        heartbeatTimer = null;
-      }
-
-      if (httpServer) {
-        await new Promise<void>((resolve, reject) => {
-          httpServer.close((error) => {
-            if (error) {
-              reject(error);
-              return;
-            }
-            resolve();
-          });
-        });
-        logger.info('HTTP server closed');
-      }
-
-      if (socketServer) {
-        await socketServer.close();
-      }
-      if (runWorkers) {
-        await workerRegistry.close();
-      }
-      await queueRegistry.close();
-      await disconnectRedis();
-      await disconnectDatabase();
+      await cleanupResources();
 
       clearTimeout(forceTimer);
       logger.info('Graceful shutdown completed');

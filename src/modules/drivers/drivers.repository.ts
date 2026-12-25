@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { prisma } from '../../config/database.js';
 import {
   DocumentOwnerType,
+  DriverCategory,
   DriverOnboardingStatus,
   StorageUploadStatus,
   VerificationStatus,
   WorkflowVerificationStatus,
 } from '../../generated/prisma/enums.js';
+import { ConflictError } from '../../shared/errors/app-error.js';
 import { recordAuditLog } from '../../shared/utils/audit-log.js';
 import type {
   OnboardDriverInput,
@@ -125,10 +127,38 @@ export const prismaDriversRepository: DriversRepository = {
     const { userId, input } = params;
     await prisma.$transaction(async (tx) => {
       const existing = await tx.driverProfile.findUnique({ where: { userId } });
+      if (existing) {
+        const isLockedOrApproved =
+          existing.isPlatformApproved ||
+          existing.workflowStatus === WorkflowVerificationStatus.APPROVED ||
+          existing.onboardingStatus === DriverOnboardingStatus.APPROVED ||
+          existing.workflowStatus === WorkflowVerificationStatus.PENDING_REVIEW ||
+          existing.workflowStatus === WorkflowVerificationStatus.UNDER_REVIEW ||
+          existing.onboardingStatus === DriverOnboardingStatus.DOCUMENTS_SUBMITTED ||
+          existing.onboardingStatus === DriverOnboardingStatus.UNDER_REVIEW;
+
+        if (isLockedOrApproved && input.driverCategory !== existing.driverCategory) {
+          throw new ConflictError(
+            'Driver operating category cannot be modified after submission or approval',
+            'DRIVER_CATEGORY_LOCKED',
+          );
+        }
+      }
+
       const licenceExpiresAt = input.licenceExpiresAt ? new Date(input.licenceExpiresAt) : null;
       const licenceNumberHash = input.licenceReference
         ? createHash('sha256').update(input.licenceReference.toUpperCase()).digest('hex')
         : undefined;
+
+      const preserveCategory =
+        existing &&
+        (existing.isPlatformApproved ||
+          existing.workflowStatus === WorkflowVerificationStatus.APPROVED ||
+          existing.onboardingStatus === DriverOnboardingStatus.APPROVED ||
+          existing.workflowStatus === WorkflowVerificationStatus.PENDING_REVIEW ||
+          existing.workflowStatus === WorkflowVerificationStatus.UNDER_REVIEW)
+          ? existing.driverCategory
+          : input.driverCategory;
 
       const saved = await tx.driverProfile.upsert({
         where: { userId },
@@ -144,7 +174,7 @@ export const prismaDriversRepository: DriversRepository = {
           verificationStatus: VerificationStatus.UNVERIFIED,
         },
         update: {
-          driverCategory: input.driverCategory,
+          driverCategory: preserveCategory,
           ...(input.profilePhotoObjectKey !== undefined
             ? { profilePhotoObjectKey: input.profilePhotoObjectKey }
             : {}),
@@ -153,6 +183,7 @@ export const prismaDriversRepository: DriversRepository = {
             : {}),
           ...(input.licenceExpiresAt !== undefined ? { licenceExpiresAt } : {}),
           ...(licenceNumberHash ? { licenceNumberHash } : {}),
+          // Never reset APPROVED / UNDER_REVIEW / DOCUMENTS_SUBMITTED back to PROFILE_COMPLETED or UNVERIFIED.
           ...(existing && existing.onboardingStatus === DriverOnboardingStatus.NOT_STARTED
             ? { onboardingStatus: DriverOnboardingStatus.PROFILE_COMPLETED }
             : {}),
@@ -254,6 +285,45 @@ export const prismaDriversRepository: DriversRepository = {
   async submitDocument(params): Promise<DriverVerificationView> {
     const { userId, driverProfileId, input } = params;
     await prisma.$transaction(async (tx) => {
+      // Serialize concurrent verification submissions for the same driver profile
+      // so duplicate active verification cases cannot be created.
+      await tx.$queryRaw`
+        SELECT id FROM driver_profiles WHERE id = ${driverProfileId} FOR UPDATE
+      `;
+
+      const driverProfile = await tx.driverProfile.findUnique({
+        where: { id: driverProfileId },
+        select: {
+          driverCategory: true,
+          isPlatformApproved: true,
+          workflowStatus: true,
+          onboardingStatus: true,
+          agencyAssociations: {
+            where: { isActive: true },
+            orderBy: { joinedAt: 'desc' },
+            take: 1,
+            select: { agencyId: true },
+          },
+        },
+      });
+
+      if (
+        driverProfile &&
+        (driverProfile.isPlatformApproved ||
+          driverProfile.workflowStatus === WorkflowVerificationStatus.APPROVED ||
+          driverProfile.onboardingStatus === DriverOnboardingStatus.APPROVED)
+      ) {
+        throw new ConflictError(
+          'Driver verification is already approved and cannot be overwritten by onboarding submission.',
+          'DRIVER_ALREADY_APPROVED',
+        );
+      }
+
+      const agencyId =
+        driverProfile !== null && driverProfile.driverCategory === DriverCategory.AGENCY
+          ? (driverProfile.agencyAssociations[0]?.agencyId ?? null)
+          : null;
+
       let verificationCase = await tx.verificationCase.findFirst({
         where: {
           ownerType: DocumentOwnerType.DRIVER,
@@ -262,15 +332,33 @@ export const prismaDriversRepository: DriversRepository = {
         orderBy: { createdAt: 'desc' },
       });
 
+      if (verificationCase?.status === WorkflowVerificationStatus.APPROVED) {
+        throw new ConflictError(
+          'Verification case is already approved and cannot be reset.',
+          'DRIVER_ALREADY_APPROVED',
+        );
+      }
+
       const now = new Date();
       if (!verificationCase) {
         verificationCase = await tx.verificationCase.create({
           data: {
             ownerType: DocumentOwnerType.DRIVER,
             driverProfileId,
+            agencyId,
             status: WorkflowVerificationStatus.PENDING_REVIEW,
             submittedByUserId: userId,
             submittedAt: now,
+          },
+        });
+
+        await tx.verificationReviewHistory.create({
+          data: {
+            verificationCaseId: verificationCase.id,
+            fromStatus: WorkflowVerificationStatus.NOT_SUBMITTED,
+            toStatus: WorkflowVerificationStatus.PENDING_REVIEW,
+            actorUserId: userId,
+            notes: 'Driver verification application submitted',
           },
         });
       } else if (
@@ -283,6 +371,7 @@ export const prismaDriversRepository: DriversRepository = {
           where: { id: verificationCase.id },
           data: {
             status: WorkflowVerificationStatus.PENDING_REVIEW,
+            ...(agencyId && !verificationCase.agencyId ? { agencyId } : {}),
             submittedByUserId: userId,
             submittedAt: now,
             rejectionReason: null,
@@ -309,6 +398,7 @@ export const prismaDriversRepository: DriversRepository = {
           verificationCaseId: verificationCase.id,
           ownerType: DocumentOwnerType.DRIVER,
           ownerUserId: userId,
+          agencyId,
           documentType: input.documentType,
           storageObjectId: input.storageObjectId,
           documentNumberHash,

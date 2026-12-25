@@ -4,6 +4,7 @@ import {
   AccountStatus,
   AgencyOperationalStatus,
   BookingStatus,
+  DriverCategory,
   JourneyStatus,
   PaymentStatus,
   PlatformRole,
@@ -27,6 +28,12 @@ export const adminUsersQuerySchema = adminPaginationQuerySchema.extend({
 
 export const adminDriversQuerySchema = adminPaginationQuerySchema.extend({
   workflowStatus: z.enum(WorkflowVerificationStatus).optional(),
+});
+
+export const adminDriverVerificationsQuerySchema = adminPaginationQuerySchema.extend({
+  status: z.enum(WorkflowVerificationStatus).optional(),
+  driverType: z.enum(DriverCategory).optional(),
+  sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 
 export const adminAgenciesQuerySchema = adminPaginationQuerySchema.extend({
@@ -67,6 +74,7 @@ export const adminSupportQuerySchema = adminPaginationQuerySchema.extend({
 });
 
 export const adminUserIdParamSchema = z.object({ userId: z.uuid() });
+export const adminDriverProfileIdParamSchema = z.object({ driverProfileId: z.uuid() });
 export const adminAgencyIdParamSchema = z.object({ agencyId: z.uuid() });
 export const adminBookingIdParamSchema = z.object({ bookingId: z.uuid() });
 export const adminRoleAssignmentIdParamSchema = z.object({ assignmentId: z.uuid() });

@@ -6,11 +6,13 @@ import type { DocumentsService } from './documents.service.js';
 import { VerificationController } from './verification.controller.js';
 import {
   confirmUploadSchema,
+  listMyDocumentsQuerySchema,
   presignUploadSchema,
   storageObjectIdParamsSchema,
   verificationCaseIdParamsSchema,
   verificationDecisionSchema,
   verificationReasonRequiredSchema,
+  verificationResubmissionSchema,
 } from './verification.schema.js';
 import type { VerificationService } from './verification.service.js';
 
@@ -25,6 +27,12 @@ export function createDocumentsRouter(
   const controller = new VerificationController(options.documentsService, undefined);
 
   router.use(authenticate);
+
+  router.get(
+    '/mine',
+    validateRequest({ query: listMyDocumentsQuerySchema }),
+    controller.listMyDocuments,
+  );
 
   router.post(
     '/presign-upload',
@@ -96,7 +104,7 @@ export function createVerificationRouter(
     reviewerOnly,
     validateRequest({
       params: verificationCaseIdParamsSchema,
-      body: verificationReasonRequiredSchema,
+      body: verificationResubmissionSchema,
     }),
     controller.requestResubmission,
   );

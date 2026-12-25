@@ -64,6 +64,35 @@ export async function processDocumentCleanupJob(
       return { cleanedCount: 0 };
     }
 
+    const [referencedDriverPhoto, referencedPassengerPhoto] = await Promise.all([
+      prisma.driverProfile.findFirst({
+        where: { profilePhotoObjectKey: record.objectKey },
+        select: { id: true },
+      }),
+      prisma.passengerProfile.findFirst({
+        where: { profilePhotoObjectKey: record.objectKey },
+        select: { id: true },
+      }),
+    ]);
+
+    if (referencedDriverPhoto || referencedPassengerPhoto) {
+      return { cleanedCount: 0 };
+    }
+
+    const objectAgeMs = Date.now() - record.createdAt.getTime();
+    if (
+      record.uploadStatus === StorageUploadStatus.UPLOADED &&
+      objectAgeMs < 7 * 24 * 60 * 60 * 1000
+    ) {
+      return { cleanedCount: 0 };
+    }
+    if (
+      record.uploadStatus === StorageUploadStatus.PENDING_UPLOAD &&
+      objectAgeMs < 24 * 60 * 60 * 1000
+    ) {
+      return { cleanedCount: 0 };
+    }
+
     if (env.STORAGE_PROVIDER !== 'disabled') {
       const storage = createStorageProvider();
       await storage.deleteObject(record.objectKey).catch((err: unknown) => {

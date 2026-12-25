@@ -1,11 +1,19 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { z } from 'zod';
+import { WorkflowVerificationStatus } from '../../generated/prisma/enums.js';
 import { getValidatedQuery } from '../../middleware/validation.js';
 import { getRequiredParam } from '../../shared/utils/request-params.js';
 import { sendPaginated, sendSuccess } from '../../shared/utils/response.js';
 import type {
+  VerificationDecisionInput,
+  VerificationReasonRequiredInput,
+  VerificationResubmissionInput,
+} from '../verification/verification.schema.js';
+import { adminDriverVerificationService } from './admin-driver-verification.service.js';
+import type {
   adminAgenciesQuerySchema,
   adminBookingsQuerySchema,
+  adminDriverVerificationsQuerySchema,
   adminDriversQuerySchema,
   adminJourneysQuerySchema,
   adminPaginationQuerySchema,
@@ -63,6 +71,134 @@ export class AdminController {
       const q = getValidatedQuery<z.infer<typeof adminDriversQuerySchema>>(res);
       const result = await adminService.listDrivers(q);
       sendPaginated(res, result.items, pageMeta(q.page, q.limit, result.total), 'Drivers listed');
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  driverVerificationSummary = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const summary = await adminDriverVerificationService.getSummary();
+      sendSuccess(res, summary, 'Driver verification summary retrieved');
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  listDriverVerifications = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const q = getValidatedQuery<z.infer<typeof adminDriverVerificationsQuerySchema>>(res);
+      const result = await adminDriverVerificationService.listDriverVerifications(q);
+      sendSuccess(res, result.items, 'Driver verification requests listed', 200, {
+        pagination: pageMeta(q.page, q.limit, result.total),
+        summary: result.summary,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getDriverVerificationDetail = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const driverProfileId = getRequiredParam(req, 'driverProfileId');
+      const detail =
+        await adminDriverVerificationService.getDriverVerificationDetail(driverProfileId);
+      sendSuccess(res, detail, 'Driver verification details retrieved');
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  startDriverVerificationReview = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const driverProfileId = getRequiredParam(req, 'driverProfileId');
+      const { notes } = (req.body ?? {}) as VerificationDecisionInput;
+      const updated = await adminDriverVerificationService.transitionByDriverProfile({
+        actor: actorFromRequest(req),
+        driverProfileId,
+        targetStatus: WorkflowVerificationStatus.UNDER_REVIEW,
+        ...(notes ? { notes } : {}),
+      });
+      sendSuccess(res, updated, 'Driver verification moved to UNDER_REVIEW');
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  approveDriverVerification = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const driverProfileId = getRequiredParam(req, 'driverProfileId');
+      const { notes } = (req.body ?? {}) as VerificationDecisionInput;
+      const updated = await adminDriverVerificationService.transitionByDriverProfile({
+        actor: actorFromRequest(req),
+        driverProfileId,
+        targetStatus: WorkflowVerificationStatus.APPROVED,
+        ...(notes ? { notes } : {}),
+      });
+      sendSuccess(res, updated, 'Driver verification approved');
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  rejectDriverVerification = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const driverProfileId = getRequiredParam(req, 'driverProfileId');
+      const { reason, notes } = req.body as VerificationReasonRequiredInput;
+      const updated = await adminDriverVerificationService.transitionByDriverProfile({
+        actor: actorFromRequest(req),
+        driverProfileId,
+        targetStatus: WorkflowVerificationStatus.REJECTED,
+        reason,
+        ...(notes ? { notes } : {}),
+      });
+      sendSuccess(res, updated, 'Driver verification rejected');
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  requestDriverResubmission = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const driverProfileId = getRequiredParam(req, 'driverProfileId');
+      const { reason, notes, documentIds } = req.body as VerificationResubmissionInput;
+      const updated = await adminDriverVerificationService.transitionByDriverProfile({
+        actor: actorFromRequest(req),
+        driverProfileId,
+        targetStatus: WorkflowVerificationStatus.RESUBMISSION_REQUIRED,
+        reason,
+        ...(notes ? { notes } : {}),
+        ...(documentIds && documentIds.length > 0 ? { documentIds } : {}),
+      });
+      sendSuccess(res, updated, 'Document resubmission requested for driver');
     } catch (error) {
       next(error);
     }

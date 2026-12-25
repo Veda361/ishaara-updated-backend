@@ -49,6 +49,8 @@ export class S3CompatibleStorageProvider implements StorageProvider {
         ...(config.endpoint ? { endpoint: config.endpoint } : {}),
         // Supabase S3 and MinIO require path-style addressing
         forcePathStyle: config.providerName !== 's3' || Boolean(config.endpoint),
+        requestChecksumCalculation: 'WHEN_REQUIRED',
+        responseChecksumValidation: 'WHEN_REQUIRED',
         credentials: {
           accessKeyId: config.accessKeyId,
           secretAccessKey: config.secretAccessKey,
@@ -160,7 +162,6 @@ export class S3CompatibleStorageProvider implements StorageProvider {
       Bucket: this.bucket,
       Key: input.key,
       ContentType: input.contentType,
-      ContentLength: input.maxBytes,
     });
 
     const url = await getSignedUrl(this.client, command, {

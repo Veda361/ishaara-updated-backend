@@ -37,6 +37,64 @@ import type {
 const MAX_FUTURE_DRIFT_SECONDS = 60;
 const MAX_IMPLAUSIBLE_GROUND_SPEED_KMH = 220;
 
+export function assertLocationAccuracyAcceptable(
+  accuracyMeters: number | undefined,
+  maxAccuracyMeters: number = env.TRACKING_MAX_ACCURACY_METERS,
+): void {
+  if (accuracyMeters === undefined) {
+    return;
+  }
+  if (!Number.isFinite(accuracyMeters) || accuracyMeters <= 0) {
+    throw new BadRequestError(
+      'Location accuracy metadata must be a positive finite distance in meters',
+      [],
+      'INVALID_LOCATION_ACCURACY',
+    );
+  }
+  if (accuracyMeters > maxAccuracyMeters) {
+    throw new BadRequestError(
+      `Location accuracy (${Math.round(accuracyMeters)}m) exceeds the maximum allowed ${maxAccuracyMeters}m for live route tracking`,
+      [],
+      'LOW_ACCURACY_LOCATION_REJECTED',
+    );
+  }
+}
+
+export function pickNewestLocationSnapshot(
+  redisSnapshot: LiveLocationSnapshot | null,
+  dbSnapshot: LiveLocationSnapshot | null,
+): LiveLocationSnapshot | null {
+  if (!redisSnapshot) {
+    return dbSnapshot;
+  }
+  if (!dbSnapshot) {
+    return redisSnapshot;
+  }
+
+  const redisTimeMs = Date.parse(redisSnapshot.recordedAt);
+  const dbTimeMs = Date.parse(dbSnapshot.recordedAt);
+  if (Number.isNaN(redisTimeMs)) {
+    return dbSnapshot;
+  }
+  if (Number.isNaN(dbTimeMs)) {
+    return redisSnapshot;
+  }
+
+  if (dbTimeMs > redisTimeMs) {
+    return dbSnapshot;
+  }
+  if (redisTimeMs > dbTimeMs) {
+    return redisSnapshot;
+  }
+
+  const redisUpdatedMs = Date.parse(redisSnapshot.updatedAt);
+  const dbUpdatedMs = Date.parse(dbSnapshot.updatedAt);
+  if (!Number.isNaN(dbUpdatedMs) && !Number.isNaN(redisUpdatedMs) && dbUpdatedMs > redisUpdatedMs) {
+    return dbSnapshot;
+  }
+  return redisSnapshot;
+}
+
 export function assertLocationTimestampFreshness(
   recordedAt: Date,
   now: Date = new Date(),
@@ -229,6 +287,7 @@ export class TrackingService {
     const now = new Date();
     const recordedAt = params.input.recordedAt ? new Date(params.input.recordedAt) : now;
     assertLocationTimestampFreshness(recordedAt, now);
+    assertLocationAccuracyAcceptable(params.input.accuracyMeters);
 
     const journey = await this.loadOwnedEligibleJourney(params.actorUserId, params.input.journeyId);
 
@@ -244,22 +303,33 @@ export class TrackingService {
       );
     }
 
-    const previousPoint = cachedPrev
-      ? {
-          latitude: cachedPrev.latitude,
-          longitude: cachedPrev.longitude,
-          recordedAt: new Date(cachedPrev.recordedAt),
-        }
-      : existingSession &&
-          existingSession.lastLatitude !== null &&
-          existingSession.lastLongitude !== null &&
-          existingSession.lastLocationAt !== null
+    const dbPrevSnapshot: LiveLocationSnapshot | null =
+      existingSession &&
+      existingSession.lastLatitude !== null &&
+      existingSession.lastLongitude !== null &&
+      existingSession.lastLocationAt !== null
         ? {
+            journeyId: existingSession.journeyId,
+            driverProfileId: existingSession.driverProfileId,
             latitude: existingSession.lastLatitude,
             longitude: existingSession.lastLongitude,
-            recordedAt: existingSession.lastLocationAt,
+            accuracyMeters: existingSession.lastAccuracyMeters,
+            speedKmh: existingSession.lastSpeedKmh,
+            heading: existingSession.lastHeading,
+            recordedAt: existingSession.lastLocationAt.toISOString(),
+            updatedAt: existingSession.updatedAt.toISOString(),
+            approximateEta: null,
           }
         : null;
+
+    const newestPrevSnapshot = pickNewestLocationSnapshot(cachedPrev, dbPrevSnapshot);
+    const previousPoint = newestPrevSnapshot
+      ? {
+          latitude: newestPrevSnapshot.latitude,
+          longitude: newestPrevSnapshot.longitude,
+          recordedAt: new Date(newestPrevSnapshot.recordedAt),
+        }
+      : null;
 
     assertMovementConsistency(previousPoint, {
       latitude: params.input.latitude,
@@ -652,7 +722,7 @@ export class TrackingService {
       completedAt: session.completedAt ? session.completedAt.toISOString() : null,
       stoppedAt: session.stoppedAt ? session.stoppedAt.toISOString() : null,
       expiresAt: session.expiresAt.toISOString(),
-      latestLocation: redisLatest ?? dbLatest,
+      latestLocation: pickNewestLocationSnapshot(redisLatest, dbLatest),
     };
   }
 

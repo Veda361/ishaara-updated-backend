@@ -236,4 +236,58 @@ describe('Environment configuration validation', () => {
       }),
     ).toThrow(/MAPS_API_KEY/);
   });
+
+  it('rejects temporary platform admin password auth in production and validates scrypt hash & email config', () => {
+    const devDefault = parseEnv(baseValidEnv);
+    expect(devDefault.PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED).toBe(false);
+    expect(devDefault.PLATFORM_ADMIN_PASSWORD_HASH).toBeUndefined();
+    expect(devDefault.PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL).toBeUndefined();
+
+    const validScryptHash = `${'a'.repeat(32)}:${'b'.repeat(128)}`;
+    const devEnabled = parseEnv({
+      ...baseValidEnv,
+      PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED: 'true',
+      PLATFORM_ADMIN_PASSWORD_HASH: validScryptHash,
+      PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL: 'admin@ishaara.app',
+    });
+    expect(devEnabled.PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED).toBe(true);
+    expect(devEnabled.PLATFORM_ADMIN_PASSWORD_HASH).toBe(validScryptHash);
+    expect(devEnabled.PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL).toBe('admin@ishaara.app');
+
+    expect(() =>
+      parseEnv({
+        ...baseValidProdEnv,
+        PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED: 'true',
+        PLATFORM_ADMIN_PASSWORD_HASH: validScryptHash,
+        PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL: 'admin@ishaara.app',
+      }),
+    ).toThrow(/PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED is strictly forbidden in production/);
+
+    expect(() =>
+      parseEnv({
+        ...baseValidEnv,
+        PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED: 'true',
+        PLATFORM_ADMIN_PASSWORD_HASH: 'plaintext-or-bad-hash',
+        PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL: 'admin@ishaara.app',
+      }),
+    ).toThrow(/PLATFORM_ADMIN_PASSWORD_HASH must be a valid Better Auth scrypt hash/);
+
+    expect(() =>
+      parseEnv({
+        ...baseValidEnv,
+        PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED: 'true',
+        PLATFORM_ADMIN_PASSWORD_HASH: validScryptHash,
+        PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL: '',
+      }),
+    ).toThrow(/PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL is required/);
+
+    expect(() =>
+      parseEnv({
+        ...baseValidEnv,
+        PLATFORM_ADMIN_PASSWORD_AUTH_ENABLED: 'true',
+        PLATFORM_ADMIN_PASSWORD_HASH: '',
+        PLATFORM_ADMIN_PASSWORD_AUTH_EMAIL: 'admin@ishaara.app',
+      }),
+    ).toThrow(/PLATFORM_ADMIN_PASSWORD_HASH is required/);
+  });
 });

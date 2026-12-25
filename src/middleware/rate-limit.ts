@@ -100,6 +100,15 @@ export function createAuthSensitiveRateLimiter(limitOverride?: number) {
   });
 }
 
+export function createPlatformAdminAuthRateLimiter(limitOverride?: number) {
+  return createLimiter({
+    prefix: 'ishaara:rl:admin-auth:',
+    windowMs: 15 * 60_000,
+    limit: 10,
+    ...(limitOverride !== undefined ? { maxOverride: limitOverride } : {}),
+  });
+}
+
 export function createSearchRateLimiter(limitOverride?: number) {
   return createLimiter({
     prefix: 'ishaara:rl:search:',
@@ -150,6 +159,15 @@ export function createSosTriggerRateLimiter(limitOverride?: number) {
     prefix: 'ishaara:rl:sos:',
     windowMs: 5 * 60_000,
     limit: 10,
+    ...(limitOverride !== undefined ? { maxOverride: limitOverride } : {}),
+  });
+}
+
+export function createMapsRateLimiter(limitOverride?: number) {
+  return createLimiter({
+    prefix: 'ishaara:rl:maps:',
+    windowMs: 60_000,
+    limit: 60,
     ...(limitOverride !== undefined ? { maxOverride: limitOverride } : {}),
   });
 }

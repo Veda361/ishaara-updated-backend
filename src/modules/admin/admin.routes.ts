@@ -2,12 +2,19 @@ import { Router, type RequestHandler } from 'express';
 import { requireAuth } from '../../middleware/authentication.js';
 import { requirePlatformPermission } from '../../middleware/platform-permission.js';
 import { validateRequest } from '../../middleware/validation.js';
+import {
+  verificationDecisionSchema,
+  verificationReasonRequiredSchema,
+  verificationResubmissionSchema,
+} from '../verification/verification.schema.js';
 import { adminController } from './admin.controller.js';
 import {
   adminAgenciesQuerySchema,
   adminAgencyIdParamSchema,
   adminBookingIdParamSchema,
   adminBookingsQuerySchema,
+  adminDriverProfileIdParamSchema,
+  adminDriverVerificationsQuerySchema,
   adminDriversQuerySchema,
   adminJourneysQuerySchema,
   adminPaginationQuerySchema,
@@ -65,6 +72,53 @@ export function createAdminRouter(deps: AdminRouterDeps = {}): Router {
     requirePlatformPermission('platform:drivers:read'),
     validateRequest({ query: adminDriversQuerySchema }),
     adminController.listDrivers,
+  );
+  router.get(
+    '/verifications/drivers/summary',
+    requirePlatformPermission('platform:verification:review', 'platform:drivers:read'),
+    adminController.driverVerificationSummary,
+  );
+  router.get(
+    '/verifications/drivers',
+    requirePlatformPermission('platform:verification:review', 'platform:drivers:read'),
+    validateRequest({ query: adminDriverVerificationsQuerySchema }),
+    adminController.listDriverVerifications,
+  );
+  router.get(
+    '/verifications/drivers/:driverProfileId',
+    requirePlatformPermission('platform:verification:review', 'platform:drivers:read'),
+    validateRequest({ params: adminDriverProfileIdParamSchema }),
+    adminController.getDriverVerificationDetail,
+  );
+  router.post(
+    '/verifications/drivers/:driverProfileId/start-review',
+    requirePlatformPermission('platform:verification:review'),
+    validateRequest({ params: adminDriverProfileIdParamSchema, body: verificationDecisionSchema }),
+    adminController.startDriverVerificationReview,
+  );
+  router.post(
+    '/verifications/drivers/:driverProfileId/approve',
+    requirePlatformPermission('platform:verification:review'),
+    validateRequest({ params: adminDriverProfileIdParamSchema, body: verificationDecisionSchema }),
+    adminController.approveDriverVerification,
+  );
+  router.post(
+    '/verifications/drivers/:driverProfileId/reject',
+    requirePlatformPermission('platform:verification:review'),
+    validateRequest({
+      params: adminDriverProfileIdParamSchema,
+      body: verificationReasonRequiredSchema,
+    }),
+    adminController.rejectDriverVerification,
+  );
+  router.post(
+    '/verifications/drivers/:driverProfileId/request-resubmission',
+    requirePlatformPermission('platform:verification:review'),
+    validateRequest({
+      params: adminDriverProfileIdParamSchema,
+      body: verificationResubmissionSchema,
+    }),
+    adminController.requestDriverResubmission,
   );
   router.get(
     '/agencies',

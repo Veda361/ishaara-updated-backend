@@ -1,6 +1,6 @@
 import compression from 'compression';
 import cors from 'cors';
-import express, { type Express, type Request, type Response } from 'express';
+import express, { type Express, type Request, type RequestHandler, type Response } from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
 import { betterAuthNodeHandler } from './auth/auth.routes.js';
@@ -18,6 +18,7 @@ import {
   createAuthSensitiveRateLimiter,
   createOtpRateLimiter,
   createOtpVerifyRateLimiter,
+  createPlatformAdminAuthRateLimiter,
 } from './middleware/rate-limit.js';
 import { httpLoggerMiddleware, requestContextMiddleware } from './middleware/request-context.js';
 import { createAgenciesRouter } from './modules/agencies/agencies.routes.js';
@@ -35,6 +36,7 @@ import { featureFlagsService } from './modules/feature-flags/feature-flags.servi
 import { createFinanceOperationsRouter } from './modules/finance-operations/finance-operations.routes.js';
 import { createJourneyDiscoveryRouter } from './modules/journey-discovery/journey-discovery.routes.js';
 import { createJourneyOffersRouter } from './modules/journey-offers/journey-offers.routes.js';
+import { createMapsRouter } from './modules/maps/maps.routes.js';
 import { createMessagingRouter } from './modules/messaging/messaging.routes.js';
 import { createModerationRouter } from './modules/moderation/moderation.routes.js';
 import { createNotificationsRouter } from './modules/notifications/notifications.routes.js';
@@ -63,6 +65,8 @@ export interface AppDependencies {
   checkDatabaseHealth: () => Promise<DependencyHealthResult>;
   checkRedisHealth: () => Promise<DependencyHealthResult>;
   mountBetterAuth?: boolean;
+  betterAuthHandler?: RequestHandler;
+  platformAdminAuthRateLimit?: number;
   sessionResolver?: SessionResolver;
   environment?: 'development' | 'test' | 'production';
   exposeApiDocs?: boolean;
@@ -114,14 +118,35 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
     }),
   );
 
+  const runtimeEnvironment = deps.environment ?? env.NODE_ENV;
+
   // Mount Better Auth BEFORE express.json() per Express 5 integration guidelines
   if (deps.mountBetterAuth) {
     app.use(`${env.API_PREFIX}/auth/phone-number/send-otp`, createOtpRateLimiter());
     app.use(`${env.API_PREFIX}/auth/phone-number/verify`, createOtpVerifyRateLimiter());
+    app.use(
+      `${env.API_PREFIX}/auth/platform-admin/*splat`,
+      (_req: Request, _res: Response, next) => {
+        if (runtimeEnvironment === 'production') {
+          next(
+            new ForbiddenError(
+              'Temporary password authentication is strictly forbidden in production',
+              'PLATFORM_ADMIN_PASSWORD_AUTH_FORBIDDEN_IN_PRODUCTION',
+            ),
+          );
+          return;
+        }
+        next();
+      },
+    );
+    app.use(
+      `${env.API_PREFIX}/auth/platform-admin/sign-in`,
+      createPlatformAdminAuthRateLimiter(deps.platformAdminAuthRateLimit),
+    );
     const authSensitiveLimiter = createAuthSensitiveRateLimiter();
     app.use(`${env.API_PREFIX}/auth/sign-in/*splat`, authSensitiveLimiter);
     app.use(`${env.API_PREFIX}/auth/callback/*splat`, authSensitiveLimiter);
-    app.all(`${env.API_PREFIX}/auth/*splat`, betterAuthNodeHandler);
+    app.all(`${env.API_PREFIX}/auth/*splat`, deps.betterAuthHandler ?? betterAuthNodeHandler);
   }
 
   // Response compression & bounded body parsing (preserve rawBody for payment webhook HMAC checks)
@@ -241,7 +266,6 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
     next();
   });
 
-  const runtimeEnvironment = deps.environment ?? env.NODE_ENV;
   const exposeApiDocs =
     deps.exposeApiDocs ??
     (deps.environment !== undefined ? runtimeEnvironment !== 'production' : env.EXPOSE_API_DOCS);
@@ -296,6 +320,7 @@ export function createApp(overrides: Partial<AppDependencies> = {}): Express {
   apiRouter.use('/vehicles', createVehiclesRouter({ authMiddleware }));
   apiRouter.use('/journeys', createJourneyDiscoveryRouter());
   apiRouter.use('/journeys', createJourneyOffersRouter({ authMiddleware }));
+  apiRouter.use('/maps', createMapsRouter({ authMiddleware }));
   apiRouter.use('/bookings', createBookingsRouter({ authMiddleware }));
   apiRouter.use('/payments', createPaymentsRouter({ authMiddleware }));
   apiRouter.use('/settlements', createSettlementsRouter({ authMiddleware }));

@@ -33,6 +33,23 @@ export interface PresignedDownloadResult {
   expiresInSeconds: number;
 }
 
+export interface OwnedStorageDocumentView {
+  id: string;
+  objectKey: string;
+  mimeType: string;
+  fileExtension: string;
+  sizeBytes: number;
+  uploadStatus: StorageUploadStatus;
+  uploadedAt: Date | null;
+  createdAt: Date;
+  documentRecord: {
+    id: string;
+    documentType: DocumentType;
+    status: WorkflowVerificationStatus;
+    rejectionReason: string | null;
+  } | null;
+}
+
 export interface VerificationCaseView {
   id: string;
   ownerType: DocumentOwnerType;

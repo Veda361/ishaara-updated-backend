@@ -132,7 +132,9 @@ async function fetchJsonWithRetry(
   timeoutMs: number,
   maxRetries = 2,
 ): Promise<unknown> {
-  let lastError: unknown;
+  let lastStatus: number | undefined;
+  let lastErrorName: string | undefined;
+
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     const controller = new AbortController();
     const timer = setTimeout(() => {
@@ -143,11 +145,26 @@ async function fetchJsonWithRetry(
       const response = await fetch(url, { ...init, signal: controller.signal });
       clearTimeout(timer);
 
+      if (response.status === 401 || response.status === 403) {
+        throw new ServiceUnavailableError(
+          'Routing provider rejected server credentials or API restrictions',
+          [],
+          'MAPS_AUTH_FAILED',
+        );
+      }
+
       if (response.status >= 500 || response.status === 429) {
-        lastError = new Error(`Routing provider returned HTTP ${response.status}`);
+        lastStatus = response.status;
         if (attempt < maxRetries) {
           await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
           continue;
+        }
+        if (response.status === 429) {
+          throw new ServiceUnavailableError(
+            'Routing provider quota limit exceeded',
+            [],
+            'MAPS_QUOTA_EXCEEDED',
+          );
         }
       }
 
@@ -162,17 +179,23 @@ async function fetchJsonWithRetry(
       return await response.json();
     } catch (error) {
       clearTimeout(timer);
-      lastError = error;
       if (error instanceof ServiceUnavailableError) {
         throw error;
       }
+      lastErrorName = error instanceof Error ? error.name : 'UnknownError';
       if (attempt < maxRetries) {
         await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
       }
     }
   }
 
-  logger.error({ err: lastError }, 'External routing provider request failed after retries');
+  logger.error(
+    { status: lastStatus, errorName: lastErrorName },
+    'External routing provider request failed after retries',
+  );
+  if (lastErrorName === 'AbortError') {
+    throw new ServiceUnavailableError('Routing provider request timed out', [], 'MAPS_TIMEOUT');
+  }
   throw new ServiceUnavailableError(
     'Routing provider temporarily unavailable',
     [],
